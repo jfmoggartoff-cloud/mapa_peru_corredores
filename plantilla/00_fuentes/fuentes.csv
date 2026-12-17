@@ -1,0 +1,3 @@
+﻿"id_fuente","titulo","tipo_documento","entidad_autora","fecha_documento","version","idioma","nivel_acceso","archivo_original","enlace","n_paginas","resumen","fecha_carga","estado_validacion"
+"fue_ejemplo_informe","Informe de ejemplo sobre un terminal logístico","Informe","Consultora Ejemplo S.A.C.","2026-11-19","Entregable 1","es","Interno","informe-ejemplo.pdf","","40","Fila de muestra. Describe la demanda y el diseño de un terminal ficticio.","2026-12-15","Ejemplo"
+"fue_ejemplo_presentacion","Presentación de ejemplo de cartera regional","Presentación","PROINVERSIÓN","2026-10","","es","Público","cartera-ejemplo.pptx","","12","Fila de muestra. Lista proyectos ficticios con su monto.","2026-12-15","Ejemplo"

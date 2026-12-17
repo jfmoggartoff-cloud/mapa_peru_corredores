@@ -1,0 +1,3 @@
+﻿"id_relacion","id_sujeto","relacion","id_objeto","detalle","naturaleza_vinculo","id_fuente","pagina","confianza","nivel_acceso","estado_validacion"
+"rel_000001","pry_ejemplo_terminal","ubicado_en","ter_21","","Declarado en la fuente","fue_ejemplo_presentacion","diap. 4","Alta","Público","Ejemplo"
+"rel_000002","pry_ejemplo_terminal","atiende_a","nod_ejemplo_ciudad","a 2 km del centro","Deducido","fue_ejemplo_informe","pág. 3","Media","Interno","Ejemplo"

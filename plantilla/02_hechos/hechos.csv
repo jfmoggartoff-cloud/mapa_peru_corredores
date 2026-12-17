@@ -1,0 +1,4 @@
+﻿"id_hecho","id_entidad","tema","indicador","magnitud","valor_texto","unidad","anio","periodo","naturaleza","escenario","id_fuente","pagina_o_tabla","cita_textual","confianza","nivel_acceso","estado_validacion","observacion"
+"hec_000001","pry_ejemplo_terminal","Inversión","Monto de inversión","100","","USD M","2026","","Reportado","","fue_ejemplo_presentacion","diap. 4","Inversión estimada de USD 100 millones (ejemplo).","Alta","Público","Ejemplo",""
+"hec_000002","pry_ejemplo_terminal","Logística","Demanda capturable","250000","","t/año","2032","","Proyectado","central","fue_ejemplo_informe","Tabla 5","","Media","Interno","Ejemplo",""
+"hec_000003","pry_ejemplo_terminal","Logística","Demanda capturable","240000","","t/año","2032","","Proyectado","central","fue_ejemplo_presentacion","diap. 5","","Media","Público","Ejemplo","Difiere del informe: ver conciliación con_001."
