@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<title>Mapa de inversión del Perú · PROINVERSIÓN</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<canvas id="escena" aria-label="Mapa 3D de inversión del Perú"></canvas>
+<div id="anclas" aria-hidden="false"></div>
+
+<header id="barra">
+  <img class="logo" src="assets/logos/logo-proinversion.svg" alt="PROINVERSIÓN">
+  <div class="titulo">
+    <h1>Mapa de inversión del Perú</h1>
+    <span id="subtitulo"></span>
+  </div>
+  <div class="acciones">
+    <button id="btn-capas" class="btn texto" aria-expanded="false" aria-controls="capas-pop" title="Encender o apagar capas"></button>
+    <button id="btn-recorrido" class="icono" title="Recorrido automático (T)" aria-label="Recorrido automático"></button>
+    <button id="btn-pantalla" class="icono" title="Pantalla completa (F)" aria-label="Pantalla completa"></button>
+  </div>
+</header>
+
+<div id="capas-pop" hidden role="dialog" aria-label="Capas del mapa"></div>
+
+<aside id="panel" class="hoja" aria-label="Capítulos del mapa">
+  <div class="hoja-cab">
+    <span class="hoja-ico" data-ico="capas"></span>
+    <div class="hoja-tit"><strong>Capítulos</strong><span id="paso"></span></div>
+    <button class="icono btn-min" data-min="panel" title="Minimizar" aria-label="Minimizar el panel de capítulos" aria-expanded="true"></button>
+  </div>
+  <div class="hoja-cuerpo"><ol id="capas"></ol></div>
+  <div class="hoja-pie">
+    <button id="btn-ant" class="btn texto"></button>
+    <button id="btn-sig" class="btn lleno"></button>
+  </div>
+</aside>
+
+<aside id="ficha" class="hoja" aria-label="Ficha" hidden>
+  <div class="hoja-cab">
+    <span class="hoja-ico" id="ficha-ico"></span>
+    <div class="hoja-tit"><strong id="ficha-tit"></strong><span id="ficha-sub"></span></div>
+    <button class="icono btn-min" data-min="ficha" title="Minimizar" aria-label="Minimizar la ficha" aria-expanded="true"></button>
+    <button class="icono" id="ficha-cerrar" title="Cerrar (Esc)" aria-label="Cerrar la ficha"></button>
+  </div>
+  <div class="hoja-cuerpo" id="ficha-cuerpo"></div>
+</aside>
+
+<div id="mandos">
+  <button class="icono" data-nav="in" title="Acercar (+)" aria-label="Acercar"></button>
+  <button class="icono" data-nav="out" title="Alejar (−)" aria-label="Alejar"></button>
+  <button class="icono" data-nav="home" title="Vista general (0)" aria-label="Vista general"></button>
+</div>
+
+<div id="atribucion">Mapa: © OpenStreetMap · geoBoundaries · SRTM · Infraplan (E1–E3). Ubicaciones referenciales.</div>
+<div id="tip" hidden></div>
+<div id="cargando">Preparando el mapa…</div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var c = document.getElementById('cargando');
+  if (c) { c.classList.remove('fuera'); c.textContent = 'No se pudo cargar el mapa: ' + e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'; }
+});
+</script>
+<script src="js/three.min.js"></script>
+<script src="js/relieve.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/datos.js"></script>
+<script src="js/base.js"></script>
+<script src="js/maquetas.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
