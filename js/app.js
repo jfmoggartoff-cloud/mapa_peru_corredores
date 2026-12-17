@@ -465,7 +465,11 @@
   escena.add(new THREE.HemisphereLight(0xFFFFFF, 0xB9B2A4, 2.1));
   var sol = new THREE.DirectionalLight(0xFFFFFF, 2.2); sol.position.set(-60, 120, -40); escena.add(sol);
   var matMod = new THREE.MeshLambertMaterial({ vertexColors: true });
-  var matVeh = new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, transparent: true });   // transparente: se ordena después de la cinta   // sobre la cinta iluminada
+  // Vehículos: se dibujan al final (transparentes, renderOrder 12) y, justo antes, se limpia la profundidad.
+  // Así quedan sobre el relieve y la cinta, pero con prueba de profundidad entre sus piezas: las llantas
+  // quedan debajo de la carrocería (sin ella, las llantas se pintaban encima y el camión parecía de cabeza).
+  var matVeh = new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: true, depthWrite: true, transparent: true });
+  function limpiarProfundidad(r) { r.clearDepth(); }
   var geoAro = new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2);
   function haciaMar(lon, lat) {   // dirección (x, z) hacia las celdas de mar más cercanas
     var sx = 0, sz = 0;
@@ -568,12 +572,12 @@
       });
     }
     var cams = VEH.filter(function (v) { return !v.mar && !v.tren; }), trenes = VEH.filter(function (v) { return v.tren; }), nb = VEH.length - cams.length - trenes.length;
-    if (trenes.length) { imTren = new THREE.InstancedMesh(geoTren, matVeh, trenes.length); imTren.frustumCulled = false; imTren.renderOrder = 12; escena.add(imTren); }
+    if (trenes.length) { imTren = new THREE.InstancedMesh(geoTren, matVeh, trenes.length); imTren.frustumCulled = false; imTren.onBeforeRender = limpiarProfundidad; imTren.renderOrder = 12; escena.add(imTren); }
     if (cams.length) {
-      imCam = new THREE.InstancedMesh(geoCamion, matVeh, cams.length); imCam.frustumCulled = false; imCam.renderOrder = 12; escena.add(imCam);
+      imCam = new THREE.InstancedMesh(geoCamion, matVeh, cams.length); imCam.frustumCulled = false; imCam.onBeforeRender = limpiarProfundidad; imCam.renderOrder = 12; escena.add(imCam);
       cams.forEach(function (v, k) { imCam.setColorAt(k, col.setHex(v.tono)); }); imCam.instanceColor.needsUpdate = true;
     }
-    if (nb) { imBar = new THREE.InstancedMesh(geoBarco, matVeh, nb); imBar.frustumCulled = false; imBar.renderOrder = 12; escena.add(imBar); }
+    if (nb) { imBar = new THREE.InstancedMesh(geoBarco, matVeh, nb); imBar.frustumCulled = false; imBar.onBeforeRender = limpiarProfundidad; imBar.renderOrder = 12; escena.add(imBar); }
   }
   function enRuta(v, d, out) {
     var lo = 0, hi = v.L.length - 1;
