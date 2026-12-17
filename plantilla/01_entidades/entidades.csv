@@ -1,5 +1,0 @@
-﻿"id_entidad","tipo_entidad","nombre","sinonimos","ubigeo","id_padre","descripcion","lat","lon","precision_ubicacion","id_fuente","pagina","nivel_acceso","estado_validacion"
-"ter_peru","territorio","Perú","","","","Territorio nacional.","","","","fue_ejemplo_presentacion","","Público","Ejemplo"
-"ter_21","territorio","Puno","","21","ter_peru","","","","Centroide del territorio","fue_ejemplo_presentacion","","Público","Ejemplo"
-"pry_ejemplo_terminal","proyecto","Terminal logístico Ejemplo","TL Ejemplo","21","","Proyecto ficticio para mostrar el llenado.","-15.49","-70.13","Aproximada","fue_ejemplo_presentacion","diap. 4","Público","Ejemplo"
-"nod_ejemplo_ciudad","nodo","Ciudad Ejemplo","","21","ter_21","","-15.50","-70.13","Aproximada","fue_ejemplo_informe","pág. 3","Interno","Ejemplo"
