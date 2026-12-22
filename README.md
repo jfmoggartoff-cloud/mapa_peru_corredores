@@ -4,7 +4,7 @@ PROINVERSIÓN · Dirección de Servicios al Inversionista.
 
 Un solo mapa 3D del territorio nacional, organizado en capítulos (panel izquierdo) y capas que se encienden o apagan (botón «Capas»): los tres ejes logísticos nacionales (selector Norte, Centro, Sur, Perú), departamentos con indicadores, red vial, ferrocarril, cartera de proyectos y sus rutas logísticas, corredores logísticos del PNSILT, centros de acopio y rutas al Puerto Seco San Román (Infraplan, Entregables 1 a 3).
 
-Tienen datos los departamentos del Eje Norte y del Eje Sur; el resto del país está cargado como estructura y se llenará cuando haya información.
+Los 25 departamentos tienen su cartera de proyectos 2026-2030. El detalle económico varía según el eje: lo que falta se indica como «Pendiente».
 
 - `index.html`: el mapa.
 - `territorio.html` y `puerto-seco.html`: redirigen al mapa (enlaces de la versión anterior).

@@ -45,11 +45,14 @@
     'Educación': '<path class="f" d="M2 9.5 12 5l10 4.5L12 14z"/><path d="M6 11.5V16c3.5 2.3 8.5 2.3 12 0v-4.5M21 10v5"/>',
     'Turismo': '<path d="M3 5 21 9"/><path d="M12 7v4"/><path class="f" d="M8 11h8v6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z"/><path d="M3 21h18"/>',
     'Industria': '<path d="M3 21V11l6 3v-3l6 3V4h4v17z"/><path d="M8 17.5h.01M12 17.5h.01M16 17.5h.01"/>',
-    'Telecomunicaciones': '<path d="M12 11v10M8 21h8"/><path d="M8.5 7.5a5 5 0 0 0 0 7M15.5 7.5a5 5 0 0 1 0 7M5.5 4.5a9 9 0 0 0 0 13M18.5 4.5a9 9 0 0 1 0 13"/><circle class="f" cx="12" cy="11" r="1.6"/>'
+    'Telecomunicaciones': '<path d="M12 11v10M8 21h8"/><path d="M8.5 7.5a5 5 0 0 0 0 7M15.5 7.5a5 5 0 0 1 0 7M5.5 4.5a9 9 0 0 0 0 13M18.5 4.5a9 9 0 0 1 0 13"/><circle class="f" cx="12" cy="11" r="1.6"/>',
+    'Salud': '<path class="f" d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+    'Inmuebles': '<path d="M4 21V4h10v17M14 10h6v11M2 21h20"/><path d="M7.5 8h3M7.5 12h3M7.5 16h3M17 14v.01M17 17.5v.01"/>',
+    'Tecnología': '<path d="M7 7h10v10H7z"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>'
   };
   function ico(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (ICO[n] || ICO.oportunidades) + '</svg>'; }
   // Proyectos con un módulo de estudio propio en la plataforma
-  var SECTOR_COLOR = { 'Transporte': '#00AC69', 'Logística portuaria': '#00AC69', 'Aeroportuario': '#00AC69', 'Energía': '#F1CB00', 'Hidrocarburos': '#F1CB00', 'Minería': '#F1CB00', 'Saneamiento': '#0070B7', 'Agricultura e irrigación': '#0070B7', 'Educación': '#755C83', 'Turismo': '#755C83', 'Telecomunicaciones': '#755C83', 'Industria': '#755C83' };
+  var SECTOR_COLOR = { 'Transporte': '#00AC69', 'Logística portuaria': '#00AC69', 'Aeroportuario': '#00AC69', 'Energía': '#F1CB00', 'Hidrocarburos': '#F1CB00', 'Minería': '#F1CB00', 'Saneamiento': '#0070B7', 'Agricultura e irrigación': '#0070B7', 'Educación': '#755C83', 'Turismo': '#755C83', 'Telecomunicaciones': '#755C83', 'Industria': '#755C83', 'Salud': '#755C83', 'Inmuebles': '#755C83', 'Tecnología': '#755C83' };
   var OSCURO = { 'Energía': 1, 'Hidrocarburos': 1, 'Minería': 1 };  // ícono oscuro sobre amarillo
   var ESTADO_COLOR = { 'Adjudicado': '#00AC69', 'En operación': '#00AC69', 'Cartera': '#C3261F', 'Potencial': '#755C83' };
   function esFuturo(e) { return e === 'Cartera' || e === 'Potencial' || e === 'Factibilidad' || e === 'Ingeniería de detalle' || e === 'En ejecución'; }
@@ -89,8 +92,10 @@
     if (c.ejes.length) return c.ejes.indexOf(e) < 0;
     return !D.cifras[c.id + ':' + e] && !c.metricas.some(conDatos) && !D.proyectos.some(function (p) { return p.capas.indexOf(c.id) >= 0 && proyEnEje(p); });
   }
+  // «No aplica»: el tema solo existe en otro eje (el Puerto Seco está en Puno); «Pendiente»: falta la información
+  function noAplica(c) { return c.id === 'pseco' && pendiente(c); }
   function enEje(n) { var e = ejeVigente(); return e === 'peru' || AMB[n] === EJES[e].ambito; }
-  function ejesDe(p) { if (p.ejesCalc) return p.ejesCalc; var s = {}; if (p.eje) s[p.eje.toLowerCase()] = 1; else p.deps.forEach(function (d) { MAPA.ejes.forEach(function (e) { if (AMB[d] === e.ambito) s[e.id] = 1; }); }); return (p.ejesCalc = Object.keys(s)); }
+  function ejesDe(p) { if (p.ejesCalc) return p.ejesCalc; var s = {}, me = Object.keys(p.montosEje || {}); if (me.length) return (p.ejesCalc = me); if (p.eje) s[p.eje.toLowerCase()] = 1; else p.deps.forEach(function (d) { MAPA.ejes.forEach(function (e) { if (AMB[d] === e.ambito) s[e.id] = 1; }); }); return (p.ejesCalc = Object.keys(s)); }
   function proyEnEje(p) { var e = ejeVigente(); return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }
   function capasPorDefecto() { var c = CAPAS[estado.capa]; estado.on = {}; (pendiente(c) ? ['departamentos', 'vias'] : c.capas).forEach(function (k) { estado.on[k] = true; }); }
   capasPorDefecto();
@@ -141,6 +146,9 @@
         }
       });
     });
+    // El límite de Lima en geoBoundaries deja fuera la provincia de Lima (Lima Metropolitana): ese vacío también es Lima
+    var cLima = COD.indexOf('Lima') + 1, j0 = Math.round((R.lat1 + 11.4) / dt), j1 = Math.round((R.lat1 + 12.6) / dt), i0 = Math.round((-77.35 - R.lon0) / dl), i1 = Math.round((-76.4 - R.lon0) / dl);
+    for (var jl = j0; jl <= j1; jl++) for (var il = i0; il <= i1; il++) if (MASK[jl * W + il] === 100) MASK[jl * W + il] = cLima;
     for (var v = 0; v < 4; v++) { var cambios = []; for (var k = W + 1; k < W * H - W - 1; k++) if (MASK[k] === 100) { var c = [MASK[k - 1], MASK[k + 1], MASK[k - W], MASK[k + W]].filter(function (x) { return x >= 1 && x < 100; })[0]; if (c) cambios.push(k, c); } for (var z = 0; z < cambios.length; z += 2) MASK[cambios[z]] = cambios[z + 1]; }
   })();
   // Costa: al oeste de la primera cumbre de más de 1 800 m de cada fila (el resto de tierras bajas es selva)
@@ -289,7 +297,8 @@
   // Posición de los rótulos de departamento (dentro de cada departamento, sin chocar con los vecinos)
   var ROTULO = { 'Ica': [-76.15, -13.95], 'Ayacucho': [-73.85, -15.15], 'Apurímac': [-72.85, -14.3], 'Cusco': [-72.25, -12.6], 'Madre de Dios': [-70.4, -11.85],
     'Puno': [-70.0, -14.55], 'Arequipa': [-72.65, -15.85], 'Moquegua': [-70.95, -16.6], 'Tacna': [-70.0, -17.6],
-    'Tumbes': [-82.0, -3.55], 'Piura': [-82.6, -5.0], 'Lambayeque': [-82.0, -6.65], 'Cajamarca': [-78.7, -6.5], 'Amazonas': [-77.9, -4.75], 'La Libertad': [-81.1, -8.15], 'Áncash': [-80.2, -9.75], 'San Martín': [-76.5, -7.35], 'Loreto': [-74.6, -4.55] };   // la costa norte va sobre el mar, para no encimarse
+    'Tumbes': [-82.0, -3.55], 'Piura': [-82.6, -5.0], 'Lambayeque': [-82.0, -6.65], 'Cajamarca': [-78.7, -6.5], 'Amazonas': [-77.9, -4.75], 'La Libertad': [-81.1, -8.15], 'Áncash': [-80.2, -9.75], 'San Martín': [-76.5, -7.35], 'Loreto': [-74.6, -4.55],
+    'Lima': [-78.45, -10.95], 'Callao': [-78.15, -12.65], 'Huánuco': [-76.2, -9.35], 'Pasco': [-75.3, -10.35], 'Junín': [-74.75, -11.75], 'Huancavelica': [-74.95, -13.05], 'Ucayali': [-73.4, -9.9] };   // la costa norte va sobre el mar, para no encimarse
 
   // ---------------------------------------------------------------- Rutas sobre vías reales
   var GRS = {}, NAVEGABLES = /huallaga|mara[ñn][oó]n|amazonas/i;   // red: false = vías, true = ferrocarril, 'rio' = ríos del Canal de Navegación Amazónico
@@ -471,7 +480,7 @@
   (G.vecinos || []).forEach(function (v) { var el = document.createElement('div'); el.className = 'rot pais'; el.textContent = v.n; var pp = ROT_PAIS[v.n] || [v.lon, v.lat]; ancla(el, pp[0], pp[1], 0.1).centrar = true; });
   (function () { var el = document.createElement('div'); el.className = 'rot pais oceano'; el.textContent = 'Océano Pacífico'; ancla(el, -81.0, -14.6, 0.05).centrar = true; })();
   // rótulos de ciudades y puntos de red
-  var CAPITALES = { c_ica: 1, c_ayacucho: 1, c_abancay: 1, c_cusco: 1, c_pmaldonado: 1, c_puno: 1, c_arequipa: 1, c_moquegua: 1, c_tacna: 1, c_trujillo: 1, c_cajamarca: 1, pt_iquitos: 1, c_pucallpa: 1 };
+  var CAPITALES = { c_ica: 1, c_ayacucho: 1, c_abancay: 1, c_cusco: 1, c_pmaldonado: 1, c_puno: 1, c_arequipa: 1, c_moquegua: 1, c_tacna: 1, c_trujillo: 1, c_cajamarca: 1, pt_iquitos: 1, c_pucallpa: 1, c_huancayo: 1, c_huanuco: 1, c_cerropasco: 1, c_huancavelica: 1, c_huaraz: 1, c_chiclayo: 1, c_tumbes: 1 };
   var ROT_PT = {};
   Object.keys(D.puntos).forEach(function (id) {
     var p = D.puntos[id]; if (p.tipo === 'mar' || p.tipo === 'proyecto' || p.tipo === 'aeropuerto') return;
@@ -861,8 +870,24 @@
     return (l.length ? l : D.proyectos).filter(proyEnEje);
   }
   function itemProyecto(p) {
-    var col = SECTOR_COLOR[p.sector] || '#575756', sub = p.estado + (p.ubic === 'Sin ubicación' ? ' · sin ubicación en las fuentes' : '');
+    var col = SECTOR_COLOR[p.sector] || '#575756', ev = ejeVigente(), parte = p.montosEje && p.montosEje[ev], mt = parte != null ? parte : p.monto;
+    var sub = (p.portafolio && p.estado === 'Cartera' ? p.portafolio.replace('Adenda ', 'Adenda, ') : p.portafolio || p.estado) + (mt != null ? ' · ' + dinero(Math.round(mt), p.moneda) + (parte != null ? ' de ' + fmt(Math.round(p.monto)) : '') : '') + (p.ubic === 'Sin ubicación' ? ' · sin ubicación' : '');
     return '<li><button data-pr="' + p.id + '"><span class="ico-s' + (esFuturo(p.estado) ? ' hueco' : '') + '" style="--c:' + col + (OSCURO[p.sector] && !esFuturo(p.estado) ? ';color:#3d3d3c' : '') + '">' + ico(p.sector) + '</span><span class="nom">' + esc(p.nombre) + '<small>' + esc(sub) + '</small></span></button></li>';
+  }
+  // La cartera se lee por año de adjudicación, como en las presentaciones; lo que no tiene año va al final
+  var GRUPOS = [['Adjudicado 2026', 'Adjudicados en 2026'], ['2027', 'Cartera 2027'], ['Adenda 2027', 'Adendas 2027'], ['2028', 'Cartera 2028'], ['2029-2030', 'Cartera 2029-2030'], ['Potencial', 'Potenciales']];
+  function listaProyectos(prs, abierta) {
+    var ul = function (l) { return '<ul class="lista">' + l.map(itemProyecto).join('') + '</ul>'; }, h = '', n = 0;
+    if (!prs.some(function (p) { return p.portafolio; })) return seccion('Proyectos (' + prs.length + ')', ul(prs), abierta);
+    GRUPOS.forEach(function (g) { var l = prs.filter(function (p) { return p.portafolio === g[0]; }); if (l.length) h += seccion(g[1] + ' (' + l.length + ')', ul(l), abierta && !n++); });
+    var o = prs.filter(function (p) { return !p.portafolio; }); if (o.length) h += seccion('Otros proyectos (' + o.length + ')', ul(o), false);
+    return h;
+  }
+  // Cartera del eje por año y por sector (series cartera_anio_* y cartera_sector_* de la hoja Series)
+  function carteraEje(id, abierta) {
+    var a = D.series['cartera_anio_' + id], s = D.series['cartera_sector_' + id], col = EJES[id].color;
+    function b(l) { return barras(l.map(function (x) { return { et: x.c, v: x.v, col: col, txt: fmt(x.v) }; })) + '<p class="nota">USD M, sin IGV: CAPEX más OPEX de los primeros diez años.'; }
+    return (a ? seccion('Cartera por año', b(a) + ' Fuente: ' + esc(a[0].f.replace(/, lám\. \d+$/, '')) + ', láms. 7, 8, 10 y 11.</p>', abierta) : '') + (s ? seccion('Cartera por sector', b(s) + ' Incluye adendas. Fuente: ' + esc(s[0].f) + '.</p>', false) : '');
   }
   function leyendaCapa(id) {
     var sect = {}, est = { solid: 0, hueco: 0 }, rts = {}, h = '';
@@ -935,7 +960,7 @@
   function panelEjes() {
     var ev = ejeVigente(), l = MAPA.ejes.filter(function (e) { return ev === 'peru' || ev === e.id; }), sel = estado.foco && estado.foco.eje;
     var part = MAPA.ejes.map(function (e) { return { id: e.id, tipo: 'eje', sel: sel === e.id, et: e.nombre, v: parteEje(e.id), col: ev === 'peru' || ev === e.id ? e.color : '#C9CBCC', txt: fmt(parteEje(e.id)) + ' %', tip: e.descripcion }; });
-    return '<h3 class="mini">Participación en el portafolio 2026-2030</h3>' + barras(part) + '<p class="nota">Eje Sur: el PDF pág. 6 dice 24 %, <span class="conf">CONFIRMAR</span>. Fuente: ' + esc(D.series.participacion[0].f) + '.</p>' +
+    return '<h3 class="mini">Participación en el portafolio 2026-2030</h3>' + barras(part) + '<p class="nota">Fuente: ' + esc(D.series.participacion[0].f) + '.</p>' + (ev === 'peru' ? '' : carteraEje(ev, true)) +
       seccion('Rutas', '<ul class="lista-x">' + l.map(function (e) { return RUTAS_EJE[e.id].map(itemRutaEje).join(''); }).join('') + '</ul><p class="nota">Trazo referencial sobre las vías y los ríos de OpenStreetMap.</p>', true);
   }
   function panelCadenas(selId) {
@@ -969,9 +994,10 @@
       var act = i === estado.capa, cuerpo = '';
       if (act) {
         if (!pendiente(c)) cuerpo += '<p class="guia">' + esc(c.guia) + '</p>';
-        if (pendiente(c)) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[estado.eje]) + '</b><p>Aún no hay información de este capítulo para el eje elegido. Se mostrará aquí cuando se cargue.</p></div>';
+        if (noAplica(c)) cuerpo += '<div class="vacio"><b>No aplica al ' + esc(NOM_EJE[estado.eje]) + '</b><p>El Puerto Seco San Román está en Juliaca, Puno. Elija «Sur» o «Perú» para ver su información.</p></div>';
+        else if (pendiente(c)) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[estado.eje]) + '</b><p>Aún no hay información de este capítulo para el eje elegido. Se mostrará aquí cuando se cargue.</p></div>';
         else {
-        if (c.ejes.length && estado.eje === 'peru') cuerpo += '<p class="aviso-dato">Con información: ' + esc(c.ejes.map(function (e) { return NOM_EJE[e]; }).join(', ')) + '. Pendientes: ' + esc(MAPA.ejes.filter(function (e) { return c.ejes.indexOf(e.id) < 0; }).map(function (e) { return e.nombre; }).join(' y ')) + '.</p>';
+        if (c.ejes.length && estado.eje === 'peru' && c.id !== 'pseco') cuerpo += '<p class="aviso-dato">Con información: ' + esc(c.ejes.map(function (e) { return NOM_EJE[e]; }).join(', ')) + '. Pendientes: ' + esc(MAPA.ejes.filter(function (e) { return c.ejes.indexOf(e.id) < 0; }).map(function (e) { return e.nombre; }).join(' y ')) + '.</p>';
         if (c.aviso) cuerpo += '<p class="aviso-dato">' + esc(c.aviso) + '</p>';
         var hayPr = c.capas.indexOf('proyectos') >= 0 && proyectosCapa(c.id).length;
         if (c.metricas.length > 1 && !estado.indGlobal && (c.metricas.some(conDatos) || !hayPr)) cuerpo += '<div class="chips" role="group" aria-label="Indicador del mapa">' + c.metricas.map(function (m, k) { return '<button class="chip" data-met="' + k + '" aria-pressed="' + (metricaActual() === m) + '"' + (conDatos(m) ? '' : ' disabled title="Las fuentes no traen este indicador para el ' + esc(NOM_EJE[ejeVigente()]) + '"') + '>' + esc(m.c) + '</button>'; }).join('') + '</div>';
@@ -986,10 +1012,10 @@
         else if (c.id === 'pseco') cuerpo += panelPseco();
         else if (c.id === 'fuentes') cuerpo += panelFuentes();
         cuerpo += cifrasPorEje(c.id);
-        if (c.capas.indexOf('proyectos') >= 0) { var prs = proyectosCapa(c.id); if (prs.length) cuerpo += seccion('Proyectos (' + prs.length + ')', '<ul class="lista">' + prs.map(itemProyecto).join('') + '</ul>', c.id === 'oportunidades' || c.id === 'servicios' || c.id === 'pseco'); }
+        if (c.capas.indexOf('proyectos') >= 0) { var prs = proyectosCapa(c.id); if (prs.length) cuerpo += listaProyectos(prs, c.id === 'oportunidades' || c.id === 'servicios' || c.id === 'pseco'); }
         }
       }
-      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + (pendiente(c) ? '<small class="pend">Pendiente</small>' : '') + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
+      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + (pendiente(c) ? '<small class="pend">' + (noAplica(c) ? 'No aplica' : 'Pendiente') + '</small>' : '') + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
     });
     ol.innerHTML = h;
     $('#paso').textContent = 'Capítulo ' + (estado.capa + 1) + ' de ' + CAPAS.length;
@@ -1058,7 +1084,7 @@
     if (e !== 'peru' && !EJES[e]) return;
     var antes = pendiente(CAPAS[estado.capa]); estado.eje = e; if (pendiente(CAPAS[estado.capa]) !== antes) { capasPorDefecto(); if (!pop.hidden) pintarCapasPop(); } limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps(); ir(vistaCap(CAPAS[estado.capa]));
     var c = CAPAS[estado.capa], np = D.proyectos.filter(function (p) { return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }).length, nd = D.departamentos.filter(function (d) { return e === 'peru' || AMB[d.nombre] === EJES[e].ambito; }).length;
-    avisar(pendiente(c) ? NOM_EJE[e] + ': «' + c.n + '» está pendiente de información' : NOM_EJE[e] + ': ' + np + ' proyectos en el mapa y ' + (nd ? nd + ' departamentos con cifras' : 'ningún departamento con cifras'), EJES[e] ? EJES[e].color : '#575756');
+    avisar(noAplica(c) ? NOM_EJE[e] + ': «' + c.n + '» no aplica a este eje' : pendiente(c) ? NOM_EJE[e] + ': «' + c.n + '» está pendiente de información' : NOM_EJE[e] + ': ' + np + ' proyectos en el mapa y ' + (nd ? nd + ' departamentos con cifras' : 'ningún departamento con cifras'), EJES[e] ? EJES[e].color : '#575756');
   }
   var avisoT = 0;
   function avisar(txt, col) { var a = $('#aviso'); a.textContent = txt; a.style.setProperty('--c', col); a.classList.add('ver'); clearTimeout(avisoT); avisoT = setTimeout(function () { a.classList.remove('ver'); }, 3500); }
@@ -1183,9 +1209,11 @@
     estado.sel = id; estado.selDep = null; estado.foco = null; colorear();
     var col = SECTOR_COLOR[pr.sector] || '#575756', h = '';
     if (M && M.geo(pr.maqueta, 0)) h += '<figure class="maq3d"><figcaption>Maqueta ilustrativa: no representa el diseño del proyecto.</figcaption></figure>';
-    h += '<div class="estado"><span class="fuerte" style="--c:' + (ESTADO_COLOR[pr.estado] || '#575756') + '">' + esc(pr.estado) + '</span>' + (pr.modalidad ? '<span>' + esc(pr.modalidad) + '</span>' : '') + '<span>' + esc(pr.sector) + '</span></div>';
+    h += '<div class="estado"><span class="fuerte" style="--c:' + (ESTADO_COLOR[pr.estado] || '#575756') + '">' + esc(pr.estado) + '</span>' + (pr.modalidad ? '<span>' + esc(pr.modalidad) + '</span>' : '') + (pr.portafolio && pr.portafolio !== pr.estado ? '<span>' + esc(pr.portafolio) + '</span>' : '') + '<span>' + esc(pr.sector) + '</span></div>';
     var cif = '';
     if (pr.monto != null) cif += '<div class="monto">' + dinero(pr.monto, pr.moneda) + '</div>';
+    var partes = Object.keys(pr.montosEje || {});
+    if (partes.length) cif += '<p class="nota">Monto total del proyecto. Por eje:</p>' + barras(partes.map(function (e) { return { et: EJES[e].nombre, v: pr.montosEje[e], col: EJES[e].color, txt: dinero(pr.montosEje[e], pr.moneda) }; }));
     cif += pr.cifras.map(function (c) { return '<div class="cifra"><b>' + esc(c.v) + '</b><span>' + esc(c.l) + '</span></div>'; }).join('');
     if (cif) h += seccion('Cifras clave', cif, true);
     // Conexiones logísticas
@@ -1221,6 +1249,7 @@
     detenerRecorrido();
     estado.sel = null; estado.selDep = n; estado.foco = null; colorear(); visibilidad();
     if (d) {
+      if (d.cartera != null) h += seccion('Cartera 2026-2030', '<div class="cifra"><b>' + dinero(d.cartera, 'USD') + '</b><span>' + (d.cartera ? 'por adjudicar, con adendas' : 'sin proyectos en cartera') + '</span></div><p class="nota">De los proyectos que abarcan varios departamentos cuenta solo la parte que le asigna el Excel. No incluye los potenciales. Fuente: ' + esc(METRICA.cartera.fuente) + '.</p>', id !== 'infra' && id !== 'sectores');
       if (d.pbi != null || d.exp != null) h += seccion('Economía', '<div class="cifra"><b>' + fmt(d.pbi, 1) + ' %</b><span>del PBI del Perú</span></div>' +
         '<div class="cifra"><b>' + dinero(d.exp, 'USD') + '</b><span>en exportaciones (2025)</span></div>' +
         '<div class="cifra"><b>' + dinero(d.productoUSD, 'USD') + '</b><span>' + esc(d.producto) + '</span></div>' +
@@ -1245,7 +1274,7 @@
     }
     var prs = D.proyectos.filter(function (p) { return p.deps.indexOf(n) >= 0; });
     if (!d) h += '<div class="vacio"><b>Sin cifras de ' + esc(n) + '</b><p>Las fuentes no traen indicadores de este departamento' + (prs.length ? ', pero sí estos proyectos.' : '.') + '</p></div>';
-    if (prs.length) h += seccion('Proyectos en el mapa (' + prs.length + ')', '<ul class="lista">' + prs.map(itemProyecto).join('') + '</ul>', !d || id === 'servicios' || !!d.appPa);
+    if (prs.length) h += '<h3 class="mini">Proyectos en el mapa (' + prs.length + ')</h3>' + listaProyectos(prs, id === 'oportunidades' || id === 'servicios' || d.pbi == null);
     if (falta.length) h += '<p class="nota sin-dato">Sin datos en las fuentes: ' + esc(falta.join(', ')) + '.</p>';
     if (eje) h += '<p><button class="btn texto" data-eje="' + eje.id + '">Ver el ' + esc(eje.nombre) + '</button></p>';
     mostrarFicha('terreno', eje ? eje.color : '#575756', n, 'Departamento' + (eje ? ' · ' + eje.nombre : ''), h);
@@ -1256,21 +1285,21 @@
     var e = EJES[id]; if (!e) return;
     var f = focoVacio(); f.eje = id; e.nodos.forEach(function (n) { f.nodos[n] = 1; });
     var prs = D.proyectos.filter(function (p) { return ejesDe(p).indexOf(id) >= 0; }), adj = prs.filter(function (p) { return !esFuturo(p.estado); }), fut = prs.filter(function (p) { return esFuturo(p.estado); });
-    var h = '<p>' + esc(e.descripcion) + '</p>' + (cifrasHTML('ejes:' + id) || '');
+    var h = '<p>' + esc(e.descripcion) + '</p>' + (cifrasHTML('ejes:' + id) || '') + carteraEje(id, true);
     h += seccion('Rutas (' + RUTAS_EJE[id].length + ')', '<ul class="lista-x">' + RUTAS_EJE[id].map(function (r) { var x = D.rutas[r]; return '<li><div class="ruta-eje"><span class="muestra ' + (x.modo === 'Fluvial' ? 'guion' : 'linea') + '" style="--c:' + e.color + '"></span><span>' + esc(x.nombre) + '<small>' + esc(x.nota) + '</small></span></div></li>'; }).join('') + '</ul>', true);
     var ser = D.series['exp_' + id], sec = D.series['exp_sector_' + id];
     if (ser) {
       var an = ser.filter(function (x) { return /^\d{4}$/.test(x.c); }), par = ser.filter(function (x) { return !/^\d{4}$/.test(x.c); });
       h += seccion('Exportaciones por año', '<svg class="graf" id="g-exp" data-serie="exp_' + id + '" role="img" aria-label="Exportaciones por año, en millones de dólares FOB; los valores están en la tabla"></svg>' +
-        '<div class="leyenda"><span><i style="--c:' + e.color + ';border-radius:.2rem"></i>Leído en la lámina</span><span><i class="trama" style="--c:' + e.color + '"></i>Por confirmar</span></div>' +
+        '<div class="leyenda"><span><i style="--c:' + e.color + ';border-radius:.2rem"></i>Valor de la fuente</span>' + (ser.some(function (x) { return x.n; }) ? '<span><i class="trama" style="--c:' + e.color + '"></i>Por confirmar</span>' : '') + '</div>' +
         par.map(function (x) { return '<div class="cifra"><b>' + dinero(x.v, 'USD') + '</b><span>' + esc(x.c.replace('ene-set', 'enero a setiembre')) + '</span></div>'; }).join('') +
         verTabla(tablaF(['Periodo', 'USD M FOB', ''], ser.map(function (x) { return [x.c, fmt(x.v), x.n ? 'CONFIRMAR' : '']; }), [1])) + '<p class="nota">La fuente no detalla qué departamentos suma. Fuente: ' + esc(ser[0].f) + '.</p>', true);
     }
     if (sec) { var ts = sec.reduce(function (s, x) { return s + x.v; }, 0); h += seccion('Exportaciones por sector', barras(sec.map(function (x) { return { et: x.c, v: x.v, col: e.color, txt: fmt(x.v) + ' (' + fmt(x.v / ts * 100, 0) + ' %)' }; })) + '<p class="nota">USD M, enero a setiembre de 2026. Fuente: ' + esc(sec[0].f) + '.</p>', true); }
     CAPAS.forEach(function (c) { if (c.id === 'ejes') return; var x = cifrasHTML(c.id + ':' + id); if (x && !(sec && c.id === 'sectores')) h += seccion(esc(c.n), x, false); });
-    if (adj.length) h += seccion('Proyectos adjudicados (' + adj.length + ')', '<ul class="lista">' + adj.map(itemProyecto).join('') + '</ul>', false);
-    if (fut.length) h += seccion('Cartera y proyectos potenciales (' + fut.length + ')', '<ul class="lista">' + fut.map(itemProyecto).join('') + '</ul>', false);
-    if (id === 'centro') h += '<p class="nota sin-dato">Las fuentes no traen cifras por departamento ni exportaciones de este eje.</p>';
+    if (adj.length) h += '<h3 class="mini">Proyectos adjudicados (' + adj.length + ')</h3>' + listaProyectos(adj, false);
+    if (fut.length) h += '<h3 class="mini">Cartera y proyectos potenciales (' + fut.length + ')</h3>' + listaProyectos(fut, false);
+    if (id === 'centro') h += '<p class="nota sin-dato">Pendiente en este eje: PBI, competitividad (ICCR), exportaciones y Obras por Impuestos por departamento.</p>';
     h += '<p class="nota">Fuente: ' + esc(e.fuente) + '.</p>';
     mostrarFicha('Transporte', e.color, e.nombre, 'Eje logístico', h);
     if (ser) setTimeout(graficoExp, 0);
@@ -1489,6 +1518,7 @@
     // anclas
     var w = lienzo.clientWidth, h = lienzo.clientHeight, cerca = cam.dist < 150;
     capaDom.classList.toggle('lejos', cam.dist > 300);   // vista nacional: rótulos sin cifras
+    PUESTOS.length = 0;
     for (var q = 0; q < anclas.length; q++) {
       var a = anclas[q], el = a.el;
       var mostrar = a.pr ? a.vis : (a.base !== undefined ? (a.base || (a.capital && cerca && !estado.sel)) : true);
@@ -1499,11 +1529,21 @@
       if (v3.z > 1 || v3.x < -1.1 || v3.x > 1.1 || v3.y < -1.1 || v3.y > 1.1) { el.classList.add('oculto'); continue; }
       el.classList.remove('oculto');
       var sx = (v3.x + 1) / 2 * w, sy = (1 - v3.y) / 2 * h;
-      if (a.pr && !(a.mod && a.mod.grupo.visible)) sx += a.desfase || 0;
+      if (a.pr && !(a.mod && a.mod.grupo.visible)) { var lug = despejar(sx + (a.desfase || 0), sy); sx = lug[0]; sy = lug[1]; }
       if (a.centrar) el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-50%)';
       else if (a.pr) el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
       else el.style.transform = 'translate(' + (sx - 6).toFixed(1) + 'px,' + (sy - 9).toFixed(1) + 'px)';
     }
+  }
+  // marcadores de puntos vecinos (p. ej. los hospitales de Lima): si se tapan, el siguiente toma el primer sitio libre alrededor
+  var PUESTOS = [], REM = parseFloat(getComputedStyle(document.documentElement).fontSize), VUELTAS = [[0, 0]];
+  [1.15, 2.2].forEach(function (r) { for (var g = 0; g < 8; g++) VUELTAS.push([Math.cos(g * Math.PI / 4) * r * 2 * REM, -Math.sin(g * Math.PI / 4) * r * 2 * REM]); });
+  function despejar(x, y) {
+    for (var i = 0, tope = cam.dist > 300 ? 9 : VUELTAS.length; i < tope; i++) {   // de lejos, solo la primera vuelta: el ícono no debe salir de su departamento
+      var nx = x + VUELTAS[i][0], ny = y + VUELTAS[i][1];
+      if (!PUESTOS.some(function (p) { var dx = p[0] - nx, dy = p[1] - ny; return dx * dx + dy * dy < 3.2 * REM * REM; })) { PUESTOS.push([nx, ny]); return [nx, ny]; }
+    }
+    PUESTOS.push([x, y]); return [x, y];
   }
   // marcadores que comparten punto: se separan en horizontal
   (function () {
