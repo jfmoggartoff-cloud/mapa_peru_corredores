@@ -17,6 +17,7 @@
     <h1>Mapa de inversión del Perú</h1>
     <span id="subtitulo"></span>
   </div>
+  <div id="ejes" role="radiogroup" aria-label="Eje logístico que muestra el mapa"></div>
   <div class="acciones">
     <button id="btn-capas" class="btn texto" aria-expanded="false" aria-controls="capas-pop" title="Encender o apagar capas"></button>
     <button id="btn-recorrido" class="icono" title="Recorrido automático (T)" aria-label="Recorrido automático"></button>
@@ -32,6 +33,7 @@
     <div class="hoja-tit"><strong>Capítulos</strong><span id="paso"></span></div>
     <button class="icono btn-min" data-min="panel" title="Minimizar" aria-label="Minimizar el panel de capítulos" aria-expanded="true"></button>
   </div>
+  <div id="avance" aria-hidden="true"></div>
   <div class="hoja-cuerpo"><ol id="capas"></ol></div>
   <div class="hoja-pie">
     <button id="btn-ant" class="btn texto"></button>
@@ -57,19 +59,23 @@
 
 <div id="atribucion">Mapa: © OpenStreetMap · geoBoundaries · SRTM · Infraplan (E1–E3). Ubicaciones referenciales.</div>
 <div id="tip" hidden></div>
-<div id="cargando">Preparando el mapa…</div>
+<div id="aviso" role="status" aria-live="polite"></div>
+<div id="cargando"><div class="carga"><span id="carga-txt">Preparando el mapa…</span><div class="carga-b" role="progressbar" aria-label="Carga del mapa" aria-valuemin="0" aria-valuemax="100"><i id="carga-i"></i></div></div></div>
 
 <script>
+// Avance real de la carga: suma el peso (KB) de cada archivo que ya llegó
+var KB_OK = 0;
+function cargado(kb, sigue) { KB_OK += kb; var p = Math.min(100, Math.round(KB_OK / 77)), i = document.getElementById('carga-i'); if (i) { i.style.width = p + '%'; i.parentNode.setAttribute('aria-valuenow', p); document.getElementById('carga-txt').textContent = sigue; } }
 window.addEventListener('error', function (e) {
   var c = document.getElementById('cargando');
   if (c) { c.classList.remove('fuera'); c.textContent = 'No se pudo cargar el mapa: ' + e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'; }
 });
 </script>
-<script src="js/three.min.js"></script>
-<script src="js/relieve.js"></script>
-<script src="js/geo.js"></script>
+<script src="js/three.min.js" onload="cargado(668,'Cargando el relieve…')"></script>
+<script src="js/relieve.js" onload="cargado(3756,'Cargando carreteras y ríos…')"></script>
+<script src="js/geo.js" onload="cargado(2850,'Cargando proyectos y cifras…')"></script>
 <script src="js/datos.js"></script>
-<script src="js/base.js"></script>
+<script src="js/base.js" onload="cargado(420,'Armando el mapa…')"></script>
 <script src="js/maquetas.js"></script>
 <script src="js/app.js"></script>
 </body>

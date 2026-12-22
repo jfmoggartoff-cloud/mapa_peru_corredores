@@ -8,6 +8,14 @@
   if (ESTATICO) document.body.classList.add('estatico');
   var EJE = ['Ica', 'Ayacucho', 'Apurímac', 'Cusco', 'Madre de Dios', 'Puno', 'Arequipa', 'Moquegua', 'Tacna'];
   var $ = function (s) { return document.querySelector(s); };
+  // Ejes logísticos (datos/mapa/ejes.csv) y a qué eje pertenece cada departamento (departamentos_peru.csv)
+  var NORMA = { 'Ancash': 'Áncash', 'El Callao': 'Callao' }, COD = EJE.slice();   // COD[m - 1] = departamento del código m de la máscara
+  var AMB = {}, EJES = {}, DEP = {};
+  MAPA.departamentos.forEach(function (d) { AMB[d.departamento] = d.ambito; });
+  MAPA.ejes.forEach(function (e) { EJES[e.id] = e; });
+  D.departamentos.forEach(function (d) { DEP[d.nombre] = d; });
+  var ORDEN_EJES = ['norte', 'centro', 'sur', 'peru'], NOM_EJE = { peru: 'Perú' };
+  MAPA.ejes.forEach(function (e) { NOM_EJE[e.id] = e.nombre; });
 
   // ---------------------------------------------------------------- Íconos
   var ICO = {
@@ -36,11 +44,12 @@
     'Minería': '<path d="M4 20 13 11"/><path class="f" d="M6.5 5.5c4-2.4 9.5-2 13.5 1.5-3.7-1-7.5-.4-10.6 1.8z"/>',
     'Educación': '<path class="f" d="M2 9.5 12 5l10 4.5L12 14z"/><path d="M6 11.5V16c3.5 2.3 8.5 2.3 12 0v-4.5M21 10v5"/>',
     'Turismo': '<path d="M3 5 21 9"/><path d="M12 7v4"/><path class="f" d="M8 11h8v6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z"/><path d="M3 21h18"/>',
+    'Industria': '<path d="M3 21V11l6 3v-3l6 3V4h4v17z"/><path d="M8 17.5h.01M12 17.5h.01M16 17.5h.01"/>',
     'Telecomunicaciones': '<path d="M12 11v10M8 21h8"/><path d="M8.5 7.5a5 5 0 0 0 0 7M15.5 7.5a5 5 0 0 1 0 7M5.5 4.5a9 9 0 0 0 0 13M18.5 4.5a9 9 0 0 1 0 13"/><circle class="f" cx="12" cy="11" r="1.6"/>'
   };
   function ico(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (ICO[n] || ICO.oportunidades) + '</svg>'; }
   // Proyectos con un módulo de estudio propio en la plataforma
-  var SECTOR_COLOR = { 'Transporte': '#00AC69', 'Logística portuaria': '#00AC69', 'Aeroportuario': '#00AC69', 'Energía': '#F1CB00', 'Hidrocarburos': '#F1CB00', 'Minería': '#F1CB00', 'Saneamiento': '#0070B7', 'Agricultura e irrigación': '#0070B7', 'Educación': '#755C83', 'Turismo': '#755C83', 'Telecomunicaciones': '#755C83' };
+  var SECTOR_COLOR = { 'Transporte': '#00AC69', 'Logística portuaria': '#00AC69', 'Aeroportuario': '#00AC69', 'Energía': '#F1CB00', 'Hidrocarburos': '#F1CB00', 'Minería': '#F1CB00', 'Saneamiento': '#0070B7', 'Agricultura e irrigación': '#0070B7', 'Educación': '#755C83', 'Turismo': '#755C83', 'Telecomunicaciones': '#755C83', 'Industria': '#755C83' };
   var OSCURO = { 'Energía': 1, 'Hidrocarburos': 1, 'Minería': 1 };  // ícono oscuro sobre amarillo
   var ESTADO_COLOR = { 'Adjudicado': '#00AC69', 'En operación': '#00AC69', 'Cartera': '#C3261F', 'Potencial': '#755C83' };
   function esFuturo(e) { return e === 'Cartera' || e === 'Potencial' || e === 'Factibilidad' || e === 'Ingeniería de detalle' || e === 'En ejecución'; }
@@ -64,16 +73,26 @@
     METRICA[m.id] = { id: m.id, l: m.etiqueta, c: m.corta, fuente: m.fuente, v: function (d) { var x = m.valores[d.nombre]; return x == null ? null : x; }, f: FMT_IND[m.formato] || function (v) { return fmt(v); } };
   });
   var CAPAS = MAPA.capitulos.map(function (c) {
-    return { id: c.id, n: c.nombre, guia: c.guia, aviso: c.aviso, capas: c.capas, encuadre: c.encuadre, metricas: c.indicadores.map(function (i) { return METRICA[i]; }) };
+    return { id: c.id, n: c.nombre, guia: c.guia, aviso: c.aviso, ejes: c.ejes || [], capas: c.capas, encuadre: c.encuadre, metricas: c.indicadores.map(function (i) { return METRICA[i]; }) };
   });
   var CAPA_INFO = {}; MAPA.capas.forEach(function (c) { CAPA_INFO[c.id] = c; });
-  var estado = { capa: 0, metrica: CAPAS.map(function () { return 0; }), indGlobal: '', sel: null, selDep: null, on: {}, foco: null };
+  var estado = { capa: 0, metrica: CAPAS.map(function () { return 0; }), indGlobal: '', sel: null, selDep: null, on: {}, foco: null, eje: EJES[qs.get('eje')] ? qs.get('eje') : 'peru' };
   function idxCap(id) { for (var i = 0; i < CAPAS.length; i++) if (CAPAS[i].id === id) return i; return -1; }
   (function () {   // ?cap=<id>; ?capa=1…5 conserva los enlaces de la versión anterior
     var ant = ['terreno', 'infra', 'servicios', 'sectores', 'oportunidades'], c = qs.get('cap'), n = parseInt(qs.get('capa'), 10);
     var i = c ? idxCap(c) : (n >= 1 && n <= 5 ? idxCap(ant[n - 1]) : -1); if (i >= 0) estado.capa = i;
   })();
-  function capasPorDefecto() { estado.on = {}; CAPAS[estado.capa].capas.forEach(function (k) { estado.on[k] = true; }); }
+  // El selector manda siempre: ningún capítulo cambia de región. Si el capítulo no tiene nada del eje elegido, queda «Pendiente».
+  function ejeVigente() { return estado.eje; }
+  function pendiente(c) {
+    var e = estado.eje; if (e === 'peru' || c.id === 'ejes' || c.id === 'fuentes') return false;
+    if (c.ejes.length) return c.ejes.indexOf(e) < 0;
+    return !D.cifras[c.id + ':' + e] && !c.metricas.some(conDatos) && !D.proyectos.some(function (p) { return p.capas.indexOf(c.id) >= 0 && proyEnEje(p); });
+  }
+  function enEje(n) { var e = ejeVigente(); return e === 'peru' || AMB[n] === EJES[e].ambito; }
+  function ejesDe(p) { if (p.ejesCalc) return p.ejesCalc; var s = {}; if (p.eje) s[p.eje.toLowerCase()] = 1; else p.deps.forEach(function (d) { MAPA.ejes.forEach(function (e) { if (AMB[d] === e.ambito) s[e.id] = 1; }); }); return (p.ejesCalc = Object.keys(s)); }
+  function proyEnEje(p) { var e = ejeVigente(); return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }
+  function capasPorDefecto() { var c = CAPAS[estado.capa]; estado.on = {}; (pendiente(c) ? ['departamentos', 'vias'] : c.capas).forEach(function (k) { estado.on[k] = true; }); }
   capasPorDefecto();
 
   // ---------------------------------------------------------------- Geometría base
@@ -105,6 +124,28 @@
     return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
   }
   function pos(lon, lat, alto) { return new THREE.Vector3(X(lon), altura(lon, lat) + (alto || 0), Z(lat)); }
+
+  // La máscara del relieve solo distingue los nueve departamentos del sur (1 a 9) y «resto del Perú» (100):
+  // aquí se rellenan los demás con su propio código (10 en adelante), a partir de sus límites.
+  (function () {
+    var dl = (R.lon1 - R.lon0) / W, dt = (R.lat1 - R.lat0) / H;
+    G.deps.forEach(function (d) {
+      if (d.eje) return;
+      COD.push(NORMA[d.n] || d.n); var cod = COD.length;
+      d.r.forEach(function (r) {
+        for (var j = 0; j < H; j++) {
+          var lat = R.lat1 - (j + 0.5) * dt, xs = [], n = r.length / 2;
+          for (var a = 0, b = n - 1; a < n; b = a++) { var ya = r[a * 2 + 1], yb = r[b * 2 + 1]; if ((ya > lat) !== (yb > lat)) xs.push(r[a * 2] + (lat - ya) / (yb - ya) * (r[b * 2] - r[a * 2])); }
+          xs.sort(function (u, v) { return u - v; });
+          for (var q = 0; q + 1 < xs.length; q += 2) for (var i = Math.max(0, Math.ceil((xs[q] - R.lon0) / dl - 0.5)), f = Math.min(W - 1, (xs[q + 1] - R.lon0) / dl - 0.5); i <= f; i++) if (MASK[j * W + i] === 100) MASK[j * W + i] = cod;
+        }
+      });
+    });
+    for (var v = 0; v < 4; v++) { var cambios = []; for (var k = W + 1; k < W * H - W - 1; k++) if (MASK[k] === 100) { var c = [MASK[k - 1], MASK[k + 1], MASK[k - W], MASK[k + W]].filter(function (x) { return x >= 1 && x < 100; })[0]; if (c) cambios.push(k, c); } for (var z = 0; z < cambios.length; z += 2) MASK[cambios[z]] = cambios[z + 1]; }
+  })();
+  // Costa: al oeste de la primera cumbre de más de 1 800 m de cada fila (el resto de tierras bajas es selva)
+  var FIN_COSTA = new Uint16Array(H);
+  for (var jc = 0; jc < H; jc++) { var ic0 = 0; while (ic0 < W && ALT[jc * W + ic0] < 1800) ic0++; FIN_COSTA[jc] = ic0; }
 
   // ---------------------------------------------------------------- Escena
   var lienzo = $('#escena');
@@ -139,22 +180,25 @@
   function metricaActual() {
     if (!estado.on.departamentos) return null;
     if (estado.indGlobal) return METRICA[estado.indGlobal];
-    return CAPAS[estado.capa].metricas[estado.metrica[estado.capa]] || null;
+    var l = CAPAS[estado.capa].metricas, m = l[estado.metrica[estado.capa]] || null;
+    return m && !conDatos(m) ? (l.filter(conDatos)[0] || m) : m;   // si el eje no tiene ese indicador, el primero que sí tenga
   }
+  function conDatos(m) { return D.departamentos.some(function (d) { return enEje(d.nombre) && m.v(d) != null; }); }
   function valoresMetrica() {
     var m = metricaActual();
     if (!m) return null;
     var vals = {}, mn = Infinity, mx = -Infinity;
-    D.departamentos.forEach(function (d) { var v = m.v(d); vals[d.nombre] = v; if (v != null) { mn = Math.min(mn, v); mx = Math.max(mx, v); } });
-    return { m: m, vals: vals, mn: mn, mx: mx };
+    D.departamentos.forEach(function (d) { if (!enEje(d.nombre)) return; var v = m.v(d); vals[d.nombre] = v; if (v != null) { mn = Math.min(mn, v); mx = Math.max(mx, v); } });
+    return { m: m, vals: vals, mn: mn, mx: mx, vacio: mn === Infinity };
   }
   function colorear() {
     var mv = valoresMetrica(), tintes = [];
-    for (var e = 0; e < 9; e++) {
-      var v = mv ? mv.vals[EJE[e]] : null;
+    var fuera = COD.map(function (n) { return ejeVigente() === 'peru' ? !DEP[n] : !enEje(n); });
+    for (var e = 0; e < COD.length; e++) {
+      var v = mv ? mv.vals[COD[e]] : null;
       tintes[e] = (v == null) ? null : mezcla(RAMPA0, RAMPA1, mv.mx > mv.mn ? (v - mv.mn) / (mv.mx - mv.mn) : 1);
     }
-    var selK = estado.selDep ? EJE.indexOf(estado.selDep) + 1 : 0;
+    var selK = estado.selDep ? COD.indexOf(estado.selDep) + 1 : 0;
     for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
       var k = j * W + i, m = MASK[k], a = ALT[k], c, lat = R.lat1 - (j + 0.5) / H * (R.lat1 - R.lat0);
       if (m === 0) c = C_MAR;
@@ -162,15 +206,15 @@
       else {
         if (a > 5000) c = mezcla(C_PUNA, C_NIEVE, Math.min(1, (a - 5000) / 500));
         else if (a > 3500) c = C_PUNA;
-        else if (a < 1300 && lat > -14.3) c = C_SELVA;
+        else if (a < 1300 && lat > -14.3 && i > FIN_COSTA[j]) c = C_SELVA;
         else if (a < 900) c = C_COSTA;
         else c = C_SIERRA;
         var sh = 0.62 + 0.5 * SOMBRA[k];
         c = [c[0] * sh, c[1] * sh, c[2] * sh];
-        if (m >= 1 && m <= 9) {
+        if (m >= 1 && m <= COD.length && !fuera[m - 1]) {
           if (tintes[m - 1]) c = mezcla(c, tintes[m - 1].map(function (x) { return x * (0.8 + 0.25 * SOMBRA[k]); }), 0.55);
           if (selK && m !== selK) c = mezcla(c, [250, 250, 250], 0.35);
-        } else c = mezcla(c, [246, 246, 245], m === 100 ? 0.55 : 0.68);
+        } else c = mezcla(c, [246, 246, 245], m <= 100 ? 0.55 : 0.68);
       }
       var o = k * 4; PIX[o] = Math.min(255, c[0]); PIX[o + 1] = Math.min(255, c[1]); PIX[o + 2] = Math.min(255, c[2]); PIX[o + 3] = 255;
     }
@@ -227,7 +271,7 @@
     escena.add(l); return l;
   }
   var depsEje = [], depsOtros = [];
-  G.deps.forEach(function (d) { d.r.forEach(function (r) { (d.eje ? depsEje : depsOtros).push(r); }); });
+  G.deps.forEach(function (d) { d.r.forEach(function (r) { (DEP[NORMA[d.n] || d.n] ? depsEje : depsOtros).push(r); }); });
   lineas(G.rios.map(function (r) { return r.p; }), 0x6FA6CF, 0.75, 0.03, 0.02);
   var LVIAS = [lineas(G.vias.filter(function (v) { return v.c === 'p'; }).map(function (v) { return v.p; }), 0xB09A84, 0.55, 0.035, 0.02),
     lineas(G.vias.filter(function (v) { return v.c === 't'; }).map(function (v) { return v.p; }), 0x8C7660, 0.75, 0.04, 0.02)];
@@ -238,22 +282,23 @@
   // Centro de cada departamento (para rótulos), desde la máscara
   var CENTRO = {};
   (function () {
-    var sx = new Float64Array(10), sy = new Float64Array(10), n = new Float64Array(10);
-    for (var j = 0; j < H; j += 2) for (var i = 0; i < W; i += 2) { var m = MASK[j * W + i]; if (m >= 1 && m <= 9) { sx[m] += i; sy[m] += j; n[m]++; } }
-    for (var m = 1; m <= 9; m++) CENTRO[EJE[m - 1]] = { lon: R.lon0 + (sx[m] / n[m] + 0.5) / W * (R.lon1 - R.lon0), lat: R.lat1 - (sy[m] / n[m] + 0.5) / H * (R.lat1 - R.lat0) };
+    var tam = COD.length + 1, sx = new Float64Array(tam), sy = new Float64Array(tam), n = new Float64Array(tam);
+    for (var j = 0; j < H; j += 2) for (var i = 0; i < W; i += 2) { var m = MASK[j * W + i]; if (m >= 1 && m < tam) { sx[m] += i; sy[m] += j; n[m]++; } }
+    for (var m = 1; m < tam; m++) if (n[m]) CENTRO[COD[m - 1]] = { lon: R.lon0 + (sx[m] / n[m] + 0.5) / W * (R.lon1 - R.lon0), lat: R.lat1 - (sy[m] / n[m] + 0.5) / H * (R.lat1 - R.lat0) };
   })();
   // Posición de los rótulos de departamento (dentro de cada departamento, sin chocar con los vecinos)
   var ROTULO = { 'Ica': [-76.15, -13.95], 'Ayacucho': [-73.85, -15.15], 'Apurímac': [-72.85, -14.3], 'Cusco': [-72.25, -12.6], 'Madre de Dios': [-70.4, -11.85],
-    'Puno': [-70.0, -14.55], 'Arequipa': [-72.65, -15.85], 'Moquegua': [-70.95, -16.6], 'Tacna': [-70.0, -17.6] };
+    'Puno': [-70.0, -14.55], 'Arequipa': [-72.65, -15.85], 'Moquegua': [-70.95, -16.6], 'Tacna': [-70.0, -17.6],
+    'Tumbes': [-82.0, -3.55], 'Piura': [-82.6, -5.0], 'Lambayeque': [-82.0, -6.65], 'Cajamarca': [-78.7, -6.5], 'Amazonas': [-77.9, -4.75], 'La Libertad': [-81.1, -8.15], 'Áncash': [-80.2, -9.75], 'San Martín': [-76.5, -7.35], 'Loreto': [-74.6, -4.55] };   // la costa norte va sobre el mar, para no encimarse
 
   // ---------------------------------------------------------------- Rutas sobre vías reales
-  var GR = null, GRF = null;
+  var GRS = {}, NAVEGABLES = /huallaga|mara[ñn][oó]n|amazonas/i;   // red: false = vías, true = ferrocarril, 'rio' = ríos del Canal de Navegación Amazónico
   function grafo(fer) {
-    if (fer ? GRF : GR) return fer ? GRF : GR;
+    var red = fer || 'vias'; if (GRS[red]) return GRS[red];
     var id = new Map(), lon = [], lat = [], adj = [], fin = [];
     function nodo(x, y) { var k = Math.round(x * 1e4) + ',' + Math.round(y * 1e4), v = id.get(k); if (v === undefined) { v = lon.length; id.set(k, v); lon.push(x); lat.push(y); adj.push([]); } return v; }
     function km(a, b) { var dx = (lon[a] - lon[b]) * 108, dy = (lat[a] - lat[b]) * 110.6; return Math.sqrt(dx * dx + dy * dy); }
-    (fer ? G.ferrocarril || [] : G.vias).forEach(function (v) {
+    (fer === 'rio' ? G.rios.filter(function (v) { return NAVEGABLES.test(v.n || ''); }) : fer ? G.ferrocarril || [] : G.vias).forEach(function (v) {
       var p = v.p, f = fer || v.c === 't' ? 1 : 1.25, prev = -1;
       for (var q = 0; q < p.length; q += 2) {
         var n = nodo(p[q], p[q + 1]);
@@ -271,7 +316,7 @@
     }
     // une extremos sueltos con el nodo más cercano (cruces sin nodo común en OSM)
     fin.forEach(function (e) {
-      var mejor = -1, md = fer ? 0.03 : 0.004;   // en el ferrocarril de OSM hay cortes de hasta ~3 km
+      var mejor = -1, md = fer === 'rio' ? 0.06 : fer ? 0.03 : 0.004;   // en el ferrocarril de OSM hay cortes de hasta ~3 km
       cerca(lon[e], lat[e], md, function (v) {
         if (v === e) return;
         var d = Math.hypot(lon[v] - lon[e], lat[v] - lat[e]); if (d >= md) return;
@@ -281,12 +326,16 @@
       if (mejor >= 0) { var w = km(e, mejor) + 0.05; adj[e].push(mejor, w); adj[mejor].push(e, w); }
     });
     var g = { lon: lon, lat: lat, adj: adj, cerca: cerca, n: lon.length };
-    if (fer) GRF = g; else GR = g;
-    return g;
+    if (!fer) {   // componente conexa de cada nodo: los tramos sueltos no sirven para trazar rutas
+      var comp = new Int32Array(g.n).fill(-1), tamC = [], pila = [];
+      for (var s0 = 0; s0 < g.n; s0++) { if (comp[s0] >= 0) continue; var c0 = tamC.length; tamC.push(0); pila.push(s0); comp[s0] = c0; while (pila.length) { var u0 = pila.pop(); tamC[c0]++; for (var q0 = 0; q0 < adj[u0].length; q0 += 2) if (comp[adj[u0][q0]] < 0) { comp[adj[u0][q0]] = c0; pila.push(adj[u0][q0]); } } }
+      g.comp = comp; g.mayor = tamC.indexOf(Math.max.apply(null, tamC));
+    }
+    return (GRS[red] = g);
   }
   function acercar(x, y, fer) {
     var g = grafo(fer), mejor = -1, md = Infinity;
-    [0.03, 0.1, 0.3].some(function (rad) { g.cerca(x, y, rad, function (v) { var d = Math.hypot(g.lon[v] - x, g.lat[v] - y); if (d < md) { md = d; mejor = v; } }); return mejor >= 0; });
+    [0.03, 0.1, 0.3].some(function (rad) { g.cerca(x, y, rad, function (v) { if (g.comp && g.comp[v] !== g.mayor) return; var d = Math.hypot(g.lon[v] - x, g.lat[v] - y); if (d < md) { md = d; mejor = v; } }); return mejor >= 0; });
     return mejor;
   }
   function camino(a, b, fer) {
@@ -306,15 +355,15 @@
   var TRAZO = {};   // id de ruta -> lista de ramas [[lon,lat],...]
   function trazar(rid) {
     if (TRAZO[rid]) return TRAZO[rid];
-    var r = D.rutas[rid], ramas = [];
+    var r = D.rutas[rid], ramas = [], red = r.modo === 'Fluvial' ? 'rio' : false;
     r.ramas.forEach(function (seq) {
       var pts = [];
       for (var q = 0; q < seq.length - 1; q++) {
         var A = D.puntos[seq[q]], B = D.puntos[seq[q + 1]], tramo = null;
         var directo = r.trazo !== 'vias' || /externo|mar/.test(A.tipo) || /externo|mar/.test(B.tipo);
         if (!directo) {
-          var na = acercar(A.lon, A.lat), nb = acercar(B.lon, B.lat);
-          if (na >= 0 && nb >= 0) tramo = camino(na, nb);
+          var na = acercar(A.lon, A.lat, red), nb = acercar(B.lon, B.lat, red);
+          if (na >= 0 && nb >= 0) tramo = camino(na, nb, red);
           if (tramo) { tramo.unshift([A.lon, A.lat]); tramo.push([B.lon, B.lat]); }
           else { console.warn('Sin camino por vías entre', seq[q], 'y', seq[q + 1], '→ línea directa'); (window.__avisos = window.__avisos || []).push(rid + ': ' + seq[q] + ' > ' + seq[q + 1] + ' sin camino'); }
         }
@@ -334,12 +383,13 @@
     'void main(){ if (guion > 0.5 && fract(vL / 1.6) > 0.58) discard;' +
     ' float borde = 1.0 - smoothstep(0.55, 1.0, abs(vS)); vec3 c = color;' +
     ' if (brillo > 0.5) { float ph = fract(vL / 9.0 - t * 0.45); float pul = smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.06, 0.4, ph)); c = mix(c, vec3(1.0), pul * 0.8); }' +
-    ' gl_FragColor = vec4(c, opac * (0.45 + 0.55 * borde)); }';
+    ' gl_FragColor = vec4(c, opac * (0.45 + 0.55 * borde));\n#include <colorspace_fragment>\n}';
+  function esquematica(r) { return r.trazo !== 'vias' || (r.modo !== 'Vial' && r.modo !== 'Fluvial'); }
   var CINTAS = {};  // id de ruta -> { mesh, mat }
   function cinta(rid) {
     if (CINTAS[rid]) return CINTAS[rid];
     var r = D.rutas[rid];
-    return cintaDe(rid, trazar(rid), r.modo === 'Ducto' ? '#D9A400' : (ESTADO_COLOR[r.estado] || '#575756'), r.modo !== 'Vial' || r.trazo !== 'vias', r.modo === 'Marítima');
+    return cintaDe(rid, trazar(rid), r.modo === 'Ducto' ? '#D9A400' : (ESTADO_COLOR[r.estado] || '#575756'), esquematica(r), r.modo === 'Marítima');
   }
   function cintaDe(clave, ramas, col, guion, mar) {   // rutas DSI, corredores (crl:) y rutas E2 (e2:)
     var P = [], DIR = [], LADO = [], LAR = [], IDX = [], base = 0;
@@ -386,6 +436,10 @@
   }
   function cintaCrl(id) { var k = 'crl:' + id, c = CINTAS[k] || cintaDe(k, CRL[id].lineas, C_CRL, false, false); c.k = 0.8; return c; }
   function cintaE2(par) { var k = 'e2:' + par; if (CINTAS[k]) return CINTAS[k]; var r = B.rutasE2.filter(function (x) { return parE2(x) === par; })[0]; return cintaDe(k, trazarE2(r), C_E2, false, false); }
+  // Ejes logísticos nacionales: rutas con la columna «Eje» llena; la hidrovía va punteada
+  var RUTAS_EJE = {}; MAPA.ejes.forEach(function (e) { RUTAS_EJE[e.id] = Object.keys(D.rutas).filter(function (r) { return (D.rutas[r].eje || '').toLowerCase() === e.id; }); });
+  function cintaEje(rid) { var k = 'eje:' + rid, r = D.rutas[rid]; if (CINTAS[k]) return CINTAS[k]; var c = cintaDe(k, trazar(rid), EJES[r.eje.toLowerCase()].color, r.modo === 'Fluvial', false); c.k = 1.7; return c; }
+  function parteEje(id) { var s = (D.series.participacion || []).filter(function (x) { return (x.eje || '').toLowerCase() === id; })[0]; return s ? s.v : null; }
   var PARES_E2 = {}; B.rutasE2.forEach(function (r) { (PARES_E2[parE2(r)] = PARES_E2[parE2(r)] || []).push(r.id_ruta_e2); });
 
   // ---------------------------------------------------------------- Anclas DOM (marcadores y rótulos)
@@ -393,7 +447,8 @@
   function ancla(el, lon, lat, alto) { var a = { el: el, p: pos(lon, lat, alto || 0.12), vis: true }; anclas.push(a); capaDom.appendChild(el); return a; }
   // rótulos de departamento
   var ROT_DEP = {};
-  EJE.forEach(function (n) {
+  D.departamentos.map(function (d) { return d.nombre; }).forEach(function (n) {
+    if (!ROTULO[n]) ROTULO[n] = CENTRO[n] ? [CENTRO[n].lon, CENTRO[n].lat] : [-75, -9];
     var el = document.createElement('div'); el.className = 'rot dep'; el.innerHTML = '<span class="nom">' + esc(n) + '</span><span class="fila"><span class="badge" hidden></span><span class="min" hidden></span></span>';
     el.addEventListener('click', function (ev) { ev.stopPropagation(); abrirDep(n); });
     ROT_DEP[n] = ancla(el, ROTULO[n][0], ROTULO[n][1], 0.3); ROT_DEP[n].centrar = true;
@@ -402,7 +457,7 @@
   var ROT_CTX = { 'El Callao': null, 'Lambayeque': [-79.75, -6.35], 'Ancash': [-78.15, -9.35], 'Huánuco': [-75.8, -9.75], 'La Libertad': [-78.95, -7.95], 'Cajamarca': [-78.75, -7.05], 'Lima': [-76.55, -11.75], 'Piura': [-80.4, -5.0], 'Amazonas': [-77.85, -5.75], 'San Martín': [-76.45, -6.85], 'Ucayali': [-73.4, -10.1] };
   var ROT_PAIS = { 'Chile': [-69.2, -19.15], 'Bolivia': [-67.95, -12.4] };
   G.deps.forEach(function (d) {
-    if (d.eje) return;
+    if (DEP[NORMA[d.n] || d.n]) return;
     if (ROT_CTX[d.n] === null) return;
     var mayor = d.r.reduce(function (a, b) { return b.length > a.length ? b : a; }, []), sx = 0, sy = 0, k = mayor.length / 2;
     for (var q = 0; q < mayor.length; q += 2) { sx += mayor[q]; sy += mayor[q + 1]; }
@@ -414,15 +469,15 @@
     var el = document.createElement('div'); el.className = 'rot ciudad lima'; el.textContent = c.n; ancla(el, c.lon, c.lat, 0.1);
   });
   (G.vecinos || []).forEach(function (v) { var el = document.createElement('div'); el.className = 'rot pais'; el.textContent = v.n; var pp = ROT_PAIS[v.n] || [v.lon, v.lat]; ancla(el, pp[0], pp[1], 0.1).centrar = true; });
-  (function () { var el = document.createElement('div'); el.className = 'rot pais oceano'; el.textContent = 'Océano Pacífico'; ancla(el, -80.6, -12.5, 0.05).centrar = true; })();
+  (function () { var el = document.createElement('div'); el.className = 'rot pais oceano'; el.textContent = 'Océano Pacífico'; ancla(el, -81.0, -14.6, 0.05).centrar = true; })();
   // rótulos de ciudades y puntos de red
-  var CAPITALES = { c_ica: 1, c_ayacucho: 1, c_abancay: 1, c_cusco: 1, c_pmaldonado: 1, c_puno: 1, c_arequipa: 1, c_moquegua: 1, c_tacna: 1 };
+  var CAPITALES = { c_ica: 1, c_ayacucho: 1, c_abancay: 1, c_cusco: 1, c_pmaldonado: 1, c_puno: 1, c_arequipa: 1, c_moquegua: 1, c_tacna: 1, c_trujillo: 1, c_cajamarca: 1, pt_iquitos: 1, c_pucallpa: 1 };
   var ROT_PT = {};
   Object.keys(D.puntos).forEach(function (id) {
     var p = D.puntos[id]; if (p.tipo === 'mar' || p.tipo === 'proyecto' || p.tipo === 'aeropuerto') return;
     var el = document.createElement('div');
     el.className = 'rot ' + (p.tipo === 'externo' ? 'ext' : 'ciudad') + (p.tipo === 'puerto' ? ' puerto' : '');
-    el.textContent = p.tipo === 'externo' ? '→ ' + p.nombre : p.nombre;
+    el.textContent = p.tipo === 'externo' ? '→ ' + p.nombre : p.nombre.replace(/^Puerto (del|de) /, '');
     ROT_PT[id] = ancla(el, p.lon, p.lat, 0.1); ROT_PT[id].tipo = p.tipo; ROT_PT[id].id = id;
     if (p.tipo === 'externo') ROT_PT[id].centrar = true;
   });
@@ -458,6 +513,15 @@
     el.addEventListener('mouseenter', function () { tip(el, c.nombre, c.prioridad); });
     el.addEventListener('mouseleave', function () { tip(null); });
     ROT_CRL[c.id] = ancla(el, m[0], m[1], 0.2); ROT_CRL[c.id].base = false; ROT_CRL[c.id].centrar = true;
+  });
+  var ROT_EJE = {};
+  MAPA.ejes.forEach(function (e) {
+    var m = e.rotulo, el = document.createElement('button');   // frente a la costa de su eje, para no tapar ciudades
+    el.className = 'rot eje'; el.style.setProperty('--c', e.color); el.innerHTML = '<b>' + esc(e.nombre) + '</b>' + (parteEje(e.id) != null ? ' ' + fmt(parteEje(e.id)) + ' %' : '');
+    el.addEventListener('click', function (ev) { ev.stopPropagation(); abrirEje(e.id); });
+    el.addEventListener('mouseenter', function () { tip(el, e.nombre, 'Toque para ver su ficha'); });
+    el.addEventListener('mouseleave', function () { tip(null); });
+    ROT_EJE[e.id] = ancla(el, m[0], m[1], 0.3); ROT_EJE[e.id].base = false; ROT_EJE[e.id].centrar = true;
   });
   // ---------------------------------------------------------------- Maquetas 3D (modelos de la maqueta original)
   // Aparecen al acercarse (cam.dist < UMBRAL) o al tocar el proyecto; su tamaño sigue a la cámara (escala de símbolo).
@@ -539,16 +603,16 @@
     quitarVehiculos(); if (!M) return;
     var col = new THREE.Color();
     rutas.forEach(function (rid, rk) {
-      var r = D.rutas[rid], mar = r.modo === 'Marítima'; if (r.modo === 'Ducto') return;
+      var r = D.rutas[rid], rio = r.modo === 'Fluvial', mar = rio || r.modo === 'Marítima'; if (r.modo === 'Ducto') return;
       trazar(rid).forEach(function (rama, ri) {
         var P = [], L = [0];
-        rama.forEach(function (q, j) { P.push(new THREE.Vector3(X(q[0]), mar ? 0.05 : altura(q[0], q[1]) + 0.08, Z(q[1]))); if (j) L.push(L[j - 1] + P[j].distanceTo(P[j - 1])); });
+        rama.forEach(function (q, j) { P.push(new THREE.Vector3(X(q[0]), mar && !rio ? 0.05 : altura(q[0], q[1]) + 0.08, Z(q[1]))); if (j) L.push(L[j - 1] + P[j].distanceTo(P[j - 1])); });
         var largo = L[L.length - 1]; if (largo < 2) return;
         // un vehículo cada ~25 unidades (250 km) en vías y ~45 en mar; nunca una fila continua
         var n = Math.max(1, Math.min(mar ? 3 : 7, Math.round(largo / (mar ? 45 : 25))));
         for (var v = 0; v < n; v++) {
           var semilla = rk * 97 + ri * 13 + v;
-          VEH.push({ P: P, L: L, largo: largo, mar: mar,
+          VEH.push({ P: P, L: L, largo: largo, mar: mar, rio: rio,
             d0: (v + 0.15 + azar(semilla, 1) * 0.7) / n * largo,               // separación irregular
             vel: (mar ? 0.35 : 0.55) * (0.75 + azar(semilla, 2) * 0.5),        // unidades por segundo (1 u = 10 km)
             dir: azar(semilla, 3) < 0.5 ? 1 : -1, ang: null,
@@ -598,7 +662,7 @@
       if (v.ang === null || ESTATICO) v.ang = ang; else { var dA = Math.atan2(Math.sin(ang - v.ang), Math.cos(ang - v.ang)); v.ang += dA * 0.12; }
       // carril: los que van en sentidos opuestos no se superponen
       var lat = v.tren ? 0 : (v.mar ? 0.5 : 0.12) * v.dir * base * 0.01;   // el tren va sobre su vía _px.x += Math.sin(v.ang) * lat; _px.z += Math.cos(v.ang) * lat;
-      if (v.mar) _px.y = 0.05 + Math.sin(tt * 1.3 + v.d0) * 0.015;
+      if (v.mar) _px.y = (v.rio ? _px.y : 0.05) + Math.sin(tt * 1.3 + v.d0) * 0.015;
       // aparecen y desaparecen con suavidad en los extremos de la ruta
       var e = base * (v.mar ? 0.0095 : 0.0105) * suaveEscalon(0, 1.5, d) * suaveEscalon(0, 1.5, v.largo - d);
       _qx.setFromAxisAngle(_up, v.ang); _sx.set(e, e, e); _mx.compose(_px, _qx, _sx);
@@ -657,9 +721,9 @@
     var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     lista.forEach(function (p) { var x = X(p[0]), z = Z(p[1]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); });
     var util = (lienzo.clientWidth - espacioOcupado()) / lienzo.clientWidth, asp = lienzo.clientWidth / lienzo.clientHeight;
-    var h = Math.max((z1 - z0) * (sinInclinacion ? 1 : 1 + 0.4 * Math.sin(cam.tilt)), (x1 - x0) / (asp * Math.max(0.4, util))) * (holgura || 1.25);
+    var h = Math.max((z1 - z0) * (sinInclinacion ? 1 : 1 + 0.4 * Math.sin(cam.tilt)), (x1 - x0) / (asp * Math.max(0.3, util))) * (holgura || 1.25);
     var d = Math.max(28, Math.min(maxDist || 170, h / (2 * Math.tan(camara.fov * Math.PI / 360)) * 1.08));
-    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + d * 0.04, dist: d };
+    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + d * (movil() ? 0.4 * Math.tan(camara.fov * Math.PI / 360) : 0.04), dist: d };
   }
   function encuadrar(lista, maxDist) { if (lista.length) ir(calcularEncuadre(lista, maxDist)); }
   function vistaGeneral() {   // todo el Perú con mar (inicio y botón Inicio)
@@ -667,17 +731,21 @@
     var v = calcularEncuadre([[-82.6, -0.2], [-68.6, -18.6]], 720, 1.0, true);
     v.tilt = 0.42; v.az = 0; return v;
   }
-  function vistaEje() {       // zona interactiva: el Eje Sur (al cambiar de capa)
+  function vistaEje() {       // zona del eje elegido en el selector (o todo el Perú)
     if (qs.get('vista')) return GENERAL;
-    var v = calcularEncuadre([[-76.3, -10.0], [-68.7, -18.3]], 320, 1.02, true);
+    var ev = ejeVigente(); if (ev === 'peru') return vistaGeneral();
+    var q = EJES[ev].encuadre, v = calcularEncuadre([[q[0], q[1]], [q[2], q[3]]], 420, 1.02, true);
     v.tilt = 0.5; v.az = 0; return v;
   }
+  function movil() { return innerWidth <= 700; }   // en celular las hojas van abajo: no se corre en horizontal, se sube el centro
   function espacioOcupado() {
+    if (movil()) return 0;
     var izq = $('#panel').getBoundingClientRect(), der = $('#ficha');
     var a = izq.right + 16, b = der.hidden ? 0 : (innerWidth - der.getBoundingClientRect().left + 16);
     return a + b;
   }
   function actualizarDesplazamiento() {
+    if (movil()) { desp = despMeta = 0; pedir(); return; }
     var izq = $('#panel').getBoundingClientRect(), der = $('#ficha');
     var a = izq.right + 16, b = der.hidden ? 0 : (innerWidth - der.getBoundingClientRect().left + 16);
     despMeta = (a - b) / 2; if (ESTATICO) desp = despMeta; pedir();
@@ -762,15 +830,17 @@
     Object.keys(PARES_E2).forEach(function (par) { var c = CINTAS['e2:' + par]; if (c && c.mesh.visible) prueba('e2', PARES_E2[par][0], trazarE2(E2[PARES_E2[par][0]])); });
     if (mejor) return mejor;
     Object.keys(CRL).forEach(function (k) { var c = CINTAS['crl:' + k]; if (c && c.mesh.visible) prueba('crl', k, CRL[k].lineas); });
+    if (mejor) return mejor;
+    Object.keys(RUTAS_EJE).forEach(function (e) { RUTAS_EJE[e].forEach(function (r) { var c = CINTAS['eje:' + r]; if (c && c.mesh.visible) prueba('eje', e, trazar(r)); }); });
     return mejor;
   }
   function clicMapa(cx, cy) {
     var cuerpos = MK.filter(function (a) { return a.mod && a.mod.grupo.visible; }).map(function (a) { return a.mod.cuerpo; });
     if (cuerpos.length) { tocarTerreno(cx, cy); var hm = ray.intersectObjects(cuerpos, false)[0]; if (hm) { seleccionar(hm.object.userData.pr); return; } }   // tocarTerreno deja el rayo listo
-    var ln = lineaCercana(cx, cy); if (ln) { if (ln.tipo === 'e2') abrirRutaE2(ln.id); else abrirCorredor(ln.id); return; }
+    var ln = lineaCercana(cx, cy); if (ln) { if (ln.tipo === 'e2') abrirRutaE2(ln.id); else if (ln.tipo === 'eje') abrirEje(ln.id); else abrirCorredor(ln.id); return; }
     var p = tocarTerreno(cx, cy); if (!p) { limpiar(); return; }
     var k = celda(LON(p.x), LAT(p.z)), m = k >= 0 ? MASK[k] : 0;
-    if (m >= 1 && m <= 9) abrirDep(EJE[m - 1]); else if (m === 200 || m === 201) abrirDep('Puno'); else limpiar();
+    if (m >= 1 && m <= COD.length) abrirDep(COD[m - 1]); else if (m === 200 || m === 201) abrirDep('Puno'); else limpiar();
   }
 
   // ---------------------------------------------------------------- Panel de capas
@@ -778,13 +848,17 @@
     var l = (D.cifras && D.cifras[panel]) || [];
     return l.map(function (c) { return '<div class="cifra"><b>' + esc(c.v) + '</b><span>' + esc(c.l) + '</span><small>' + esc(c.d) + ' · ' + esc(c.f) + '</small></div>'; }).join('');
   }
+  function cifrasPorEje(cap) {   // «capítulo:eje» en la hoja Cifras; primero el eje elegido
+    var ev = ejeVigente(), orden = ev === 'peru' ? ['peru', 'norte', 'centro', 'sur'] : [ev, 'peru'], hay = orden.filter(function (e) { return cifrasHTML(cap + ':' + e); });
+    return hay.map(function (e, i) { return seccion('Cifras clave · ' + esc(NOM_EJE[e]), cifrasHTML(cap + ':' + e), i === 0); }).join('');
+  }
   function seccion(titulo, cuerpo, abierta) { return '<details class="sec"' + (abierta ? ' open' : '') + '><summary>' + titulo + ico('chev') + '</summary><div class="sec-cuerpo">' + cuerpo + '</div></details>'; }
   var PROY_PSECO = null;
   function tocaJuliaca(p) { return p.id === 'p_pseco' || p.puntos.indexOf('c_juliaca') >= 0 || p.rutas.some(function (r) { return D.rutas[r].ramas.some(function (sq) { return sq.indexOf('c_juliaca') >= 0; }); }); }
   function proyectosCapa(id) {   // proyectos que muestra un capítulo; si el capítulo no tiene propios, todos
     if (id === 'pseco') return PROY_PSECO || (PROY_PSECO = D.proyectos.filter(tocaJuliaca));
     var l = D.proyectos.filter(function (p) { return p.capas.indexOf(id) >= 0; });
-    return l.length ? l : D.proyectos;
+    return (l.length ? l : D.proyectos).filter(proyEnEje);
   }
   function itemProyecto(p) {
     var col = SECTOR_COLOR[p.sector] || '#575756', sub = p.estado + (p.ubic === 'Sin ubicación' ? ' · sin ubicación en las fuentes' : '');
@@ -793,11 +867,12 @@
   function leyendaCapa(id) {
     var sect = {}, est = { solid: 0, hueco: 0 }, rts = {}, h = '';
     if (estado.on.proyectos) proyectosCapa(id).forEach(function (p) { if (p.puntos.length) { sect[p.sector] = 1; est[esFuturo(p.estado) ? 'hueco' : 'solid'] = 1; } });
-    Object.keys(rutasCapa(id)).forEach(function (r) { rts[D.rutas[r].estado + (D.rutas[r].modo !== 'Vial' || D.rutas[r].trazo !== 'vias' ? '·g' : '')] = 1; });
+    Object.keys(rutasCapa(id)).forEach(function (r) { rts[D.rutas[r].estado + (esquematica(D.rutas[r]) ? '·g' : '')] = 1; });
     Object.keys(sect).forEach(function (s) { h += '<span><i style="--c:' + SECTOR_COLOR[s] + '"></i>' + esc(s) + '</span>'; });
     if (est.solid) h += '<span><i style="--c:#575756"></i>Adjudicado o en marcha</span>';
     if (est.hueco) h += '<span><i class="hueco" style="--c:#575756"></i>Cartera o potencial</span>';
     Object.keys(rts).forEach(function (k) { var e = k.split('·')[0]; h += '<span><i class="' + (k.indexOf('·g') > 0 ? 'guion' : 'linea') + '" style="--c:' + (ESTADO_COLOR[e] || '#575756') + '"></i>Ruta ' + esc(e.toLowerCase()) + (k.indexOf('·g') > 0 ? ' (esquemática)' : '') + '</span>'; });
+    if (estado.on.ejes) h += MAPA.ejes.filter(function (e) { return ejeVigente() === 'peru' || ejeVigente() === e.id; }).map(function (e) { return '<span><i class="linea" style="--c:' + e.color + '"></i>' + esc(e.nombre) + '</span>'; }).join('') + '<span><i class="guion" style="--c:' + EJES.norte.color + '"></i>Hidrovía</span>';
     if (estado.on.corredores) h += '<span><i class="linea" style="--c:' + C_CRL + '"></i>Corredor logístico (PNSILT)</span>';
     if (estado.on.rutas_e2) h += '<span><i class="linea" style="--c:' + C_E2 + '"></i>Ruta al Puerto Seco (E2)</span>';
     if (estado.on.acopios) h += '<span><i style="--c:#3d3d3c;width:.75rem;height:.75rem"></i>Centro de acopio</span>';
@@ -812,7 +887,7 @@
     var mx = Math.max.apply(null, filas.map(function (f) { return +f.v || 0; })) || 1;
     return '<div class="barras">' + filas.map(function (f) {
       return '<div class="fila"' + (f.id ? ' data-' + f.tipo + '="' + esc(f.id) + '" data-id="' + esc(f.id) + '" role="button" tabindex="0"' : '') + (f.sel ? ' aria-selected="true"' : '') + ' title="' + esc(f.tip || '') + '">' +
-        '<span class="et">' + esc(f.et) + '</span><span class="pista"><span class="b' + (f.dest ? ' dest' : '') + '" style="width:' + Math.max(0, (+f.v || 0) / mx * 100) + '%"></span></span><span class="v">' + esc(f.txt) + '</span></div>';
+        '<span class="et">' + esc(f.et) + '</span><span class="pista"><span class="b' + (f.dest ? ' dest' : '') + '" style="' + (f.col ? 'background:' + f.col + ';' : '') + 'width:' + Math.max(0, (+f.v || 0) / mx * 100) + '%"></span></span><span class="v">' + esc(f.txt) + '</span></div>';
     }).join('') + '</div>';
   }
   function tablaF(cab, filas, num) {
@@ -856,6 +931,13 @@
       seccion('Rutas al Puerto Seco (' + rutas.length + ')', r + '<p class="nota">Costo generalizado por tonelada en camión de 5 ejes y 25 t. Fuente: Infraplan E2.</p>', false) +
       seccion('Centros de acopio (' + B.acopios.length + ')', '<p>Toque un punto en el mapa para ver su ficha.</p><p class="nota">Fuente: Infraplan E1.</p>', false);
   }
+  function itemRutaEje(rid) { var r = D.rutas[rid], e = r.eje.toLowerCase(); return '<li><button data-eje="' + e + '"><span class="muestra ' + (r.modo === 'Fluvial' ? 'guion' : 'linea') + '" style="--c:' + EJES[e].color + '"></span><span>' + esc(r.nombre) + '<small>' + esc((r.modo === 'Fluvial' ? 'Por río' : 'Por carretera') + ' · ' + EJES[e].nombre) + '</small></span></button></li>'; }
+  function panelEjes() {
+    var ev = ejeVigente(), l = MAPA.ejes.filter(function (e) { return ev === 'peru' || ev === e.id; }), sel = estado.foco && estado.foco.eje;
+    var part = MAPA.ejes.map(function (e) { return { id: e.id, tipo: 'eje', sel: sel === e.id, et: e.nombre, v: parteEje(e.id), col: ev === 'peru' || ev === e.id ? e.color : '#C9CBCC', txt: fmt(parteEje(e.id)) + ' %', tip: e.descripcion }; });
+    return '<h3 class="mini">Participación en el portafolio 2026-2030</h3>' + barras(part) + '<p class="nota">Eje Sur: el PDF pág. 6 dice 24 %, <span class="conf">CONFIRMAR</span>. Fuente: ' + esc(D.series.participacion[0].f) + '.</p>' +
+      seccion('Rutas', '<ul class="lista-x">' + l.map(function (e) { return RUTAS_EJE[e.id].map(itemRutaEje).join(''); }).join('') + '</ul><p class="nota">Trazo referencial sobre las vías y los ríos de OpenStreetMap.</p>', true);
+  }
   function panelCadenas(selId) {
     return '<div class="leyenda"><span><i style="--c:#C3261F;border-radius:.2rem"></i>Pasa hoy por Juliaca</span><span><i style="--c:#9FA1A2;border-radius:.2rem"></i>Va por otras rutas</span></div>' +
       barras(cadenasOrden().map(function (c) { return { id: c.id_cadena, tipo: 'cad', sel: c.id_cadena === selId, et: c.id_cadena + ' · ' + c.nombre, v: c.captacion_t, dest: pasaJuliaca(c), txt: fmt(+c.captacion_t) + ' t', tip: 'Mercado 2028: ' + fmt(+c.mercado_2028_t) + ' t. ' + c.familias_regimen }; })) +
@@ -878,7 +960,7 @@
     return '<ul class="lista-x">' + [B.fuentes.dsi, B.fuentes.e3, B.fuentes.e2].map(function (f) { return '<li style="padding:.35rem 0">' + esc(f) + '</li>'; }).join('') + '</ul>' +
       '<p class="nota">Base cartográfica: geoBoundaries (INEI), © colaboradores de OpenStreetMap y SRTM. Ubicaciones referenciales.</p>' +
       '<p><button class="btn lleno" data-ver="fuentes">Conciliación y cifras por confirmar (' + conf.length + ')</button></p>' +
-      '<p class="nota">Departamentos con datos: ' + MAPA.departamentos.filter(function (d) { return d.tiene_datos === 'Sí'; }).length + ' de ' + MAPA.departamentos.length + '. Base generada el ' + esc(B.generado) + '.</p>';
+      '<p class="nota">Departamentos con al menos una cifra: ' + MAPA.departamentos.filter(function (d) { return d.tiene_datos === 'Sí'; }).length + ' de ' + MAPA.departamentos.length + '. Base generada el ' + esc(B.generado) + '.</p>';
   }
 
   function pintarPanel() {
@@ -886,32 +968,41 @@
     CAPAS.forEach(function (c, i) {
       var act = i === estado.capa, cuerpo = '';
       if (act) {
-        cuerpo += '<p class="guia">' + esc(c.guia) + '</p>';
+        if (!pendiente(c)) cuerpo += '<p class="guia">' + esc(c.guia) + '</p>';
+        if (pendiente(c)) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[estado.eje]) + '</b><p>Aún no hay información de este capítulo para el eje elegido. Se mostrará aquí cuando se cargue.</p></div>';
+        else {
+        if (c.ejes.length && estado.eje === 'peru') cuerpo += '<p class="aviso-dato">Con información: ' + esc(c.ejes.map(function (e) { return NOM_EJE[e]; }).join(', ')) + '. Pendientes: ' + esc(MAPA.ejes.filter(function (e) { return c.ejes.indexOf(e.id) < 0; }).map(function (e) { return e.nombre; }).join(' y ')) + '.</p>';
         if (c.aviso) cuerpo += '<p class="aviso-dato">' + esc(c.aviso) + '</p>';
-        if (c.metricas.length > 1 && !estado.indGlobal) cuerpo += '<div class="chips" role="group" aria-label="Indicador del mapa">' + c.metricas.map(function (m, k) { return '<button class="chip" data-met="' + k + '" aria-pressed="' + (estado.metrica[i] === k) + '">' + esc(m.c) + '</button>'; }).join('') + '</div>';
+        var hayPr = c.capas.indexOf('proyectos') >= 0 && proyectosCapa(c.id).length;
+        if (c.metricas.length > 1 && !estado.indGlobal && (c.metricas.some(conDatos) || !hayPr)) cuerpo += '<div class="chips" role="group" aria-label="Indicador del mapa">' + c.metricas.map(function (m, k) { return '<button class="chip" data-met="' + k + '" aria-pressed="' + (metricaActual() === m) + '"' + (conDatos(m) ? '' : ' disabled title="Las fuentes no traen este indicador para el ' + esc(NOM_EJE[ejeVigente()]) + '"') + '>' + esc(m.c) + '</button>'; }).join('') + '</div>';
         var mv = valoresMetrica();
-        if (mv) cuerpo += '<div class="escala"><div class="tit">' + esc(mv.m.l) + '</div><div class="barra-esc"></div><div class="ext"><span>' + mv.m.f(mv.mn) + '</span><span>' + mv.m.f(mv.mx) + '</span></div><small class="nota">Fuente: ' + esc(mv.m.fuente) + '. Los demás departamentos aún no tienen datos.</small></div>';
+        if (mv && mv.vacio && hayPr) cuerpo += '<p class="nota sin-dato">Pendiente por departamento para el ' + esc(NOM_EJE[ejeVigente()]) + ': ' + esc(c.metricas.map(function (m) { return m.c; }).join(', ')) + '.</p>';
+        else if (mv && mv.vacio) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[ejeVigente()]) + '</b><p>Falta cargar ' + esc(c.metricas.map(function (m) { return m.c; }).join(', ')) + ' por departamento.</p></div>';
+        else if (mv) cuerpo += '<div class="escala"><div class="tit">' + esc(mv.m.l) + '</div><div class="barra-esc"></div><div class="ext"><span>' + mv.m.f(mv.mn) + '</span><span>' + mv.m.f(mv.mx) + '</span></div><small class="nota">Fuente: ' + esc(mv.m.fuente) + '. Los departamentos en gris no tienen datos.</small></div>';
         cuerpo += leyendaCapa(c.id);
-        if (c.id === 'corredores') cuerpo += panelCorredores();
+        if (c.id === 'ejes') cuerpo += panelEjes();
+        else if (c.id === 'corredores') cuerpo += panelCorredores();
         else if (c.id === 'cadenas') cuerpo += panelCadenas(estado.foco && estado.foco.cad);
         else if (c.id === 'pseco') cuerpo += panelPseco();
         else if (c.id === 'fuentes') cuerpo += panelFuentes();
-        var cif = cifrasHTML(c.id);
-        if (cif) cuerpo += seccion('Cifras clave', cif, true);
-        if (c.id === 'infra' && D.cifras.nacional) cuerpo += seccion('Contexto nacional', cifrasHTML('nacional'), false);
+        cuerpo += cifrasPorEje(c.id);
         if (c.capas.indexOf('proyectos') >= 0) { var prs = proyectosCapa(c.id); if (prs.length) cuerpo += seccion('Proyectos (' + prs.length + ')', '<ul class="lista">' + prs.map(itemProyecto).join('') + '</ul>', c.id === 'oportunidades' || c.id === 'servicios' || c.id === 'pseco'); }
+        }
       }
-      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
+      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + (pendiente(c) ? '<small class="pend">Pendiente</small>' : '') + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
     });
     ol.innerHTML = h;
     $('#paso').textContent = 'Capítulo ' + (estado.capa + 1) + ' de ' + CAPAS.length;
+    $('#avance').innerHTML = CAPAS.map(function (c, i) { return '<i class="' + (i < estado.capa ? 'hecho' : i === estado.capa ? 'actual' + (recorrido ? ' corre' : '') : '') + '"></i>'; }).join('');
     $('#subtitulo').textContent = CAPAS[estado.capa].n;
+    pintarEjes();
     $('#btn-ant').disabled = estado.capa === 0; $('#btn-sig').disabled = estado.capa === CAPAS.length - 1;
   }
   // Clics en panel y ficha: proyecto, corredor, ruta E2, cadena, acopio, capítulo
   function accion(e) {
-    var t = e.target.closest('[data-pr],[data-crl],[data-e2],[data-cad],[data-aco],[data-ir],[data-ver]'); if (!t) return false;
-    if (t.dataset.pr) seleccionar(t.dataset.pr);
+    var t = e.target.closest('[data-eje],[data-pr],[data-crl],[data-e2],[data-cad],[data-aco],[data-ir],[data-ver]'); if (!t) return false;
+    if (t.dataset.eje) abrirEje(t.dataset.eje);
+    else if (t.dataset.pr) seleccionar(t.dataset.pr);
     else if (t.dataset.crl) abrirCorredor(t.dataset.crl);
     else if (t.dataset.e2) abrirRutaE2(t.dataset.e2);
     else if (t.dataset.cad) abrirCadena(t.dataset.cad);
@@ -922,7 +1013,7 @@
   }
   $('#capas').addEventListener('click', function (e) {
     var b = e.target.closest('[data-capa]'); if (b) { irCapa(+b.dataset.capa); return; }
-    var m = e.target.closest('[data-met]'); if (m) { estado.metrica[estado.capa] = +m.dataset.met; colorear(); pintarPanel(); actualizarDeps(); return; }
+    var m = e.target.closest('[data-met]'); if (m && !m.disabled) { estado.metrica[estado.capa] = +m.dataset.met; colorear(); pintarPanel(); actualizarDeps(); return; }
     accion(e);
   });
   $('#capas').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.fila[data-id]')) { e.preventDefault(); accion(e); } });
@@ -933,7 +1024,7 @@
 
   // ---- Panel «Capas»: encender o apagar cada capa y elegir el indicador de los departamentos
   var pop = $('#capas-pop'), btnCapas = $('#btn-capas');
-  var MUESTRA = { departamentos: 'zona', vias: 'linea" style="--c:#8C7660', ferrocarril: 'linea" style="--c:#3D3D3C', proyectos: 'punto" style="--c:#00AC69', rutas_dsi: 'linea" style="--c:#C3261F', corredores: 'linea" style="--c:' + C_CRL, acopios: 'punto" style="--c:#3d3d3c', rutas_e2: 'linea" style="--c:' + C_E2 };
+  var MUESTRA = { departamentos: 'zona', vias: 'linea" style="--c:#8C7660', ferrocarril: 'linea" style="--c:#3D3D3C', proyectos: 'punto" style="--c:#00AC69', rutas_dsi: 'linea" style="--c:#C3261F', ejes: 'linea" style="--c:' + EJES.norte.color, corredores: 'linea" style="--c:' + C_CRL, acopios: 'punto" style="--c:#3d3d3c', rutas_e2: 'linea" style="--c:' + C_E2 };
   function pintarCapasPop() {
     var h = '<h2>Capas del mapa</h2>';
     MAPA.capas.forEach(function (c) {
@@ -954,9 +1045,28 @@
     visibilidad(); actualizarDeps(); pintarPanel();
   });
 
+  // ---- Selector de eje: Norte · Centro · Sur · Perú (encuadra el mapa y filtra proyectos y cifras)
+  var selEje = $('#ejes');
+  selEje.innerHTML = ORDEN_EJES.map(function (e) { return '<button role="radio" data-eje-op="' + e + '" style="--c:' + (EJES[e] ? EJES[e].color : '#575756') + '" title="' + esc(e === 'peru' ? 'Todo el país (E)' : EJES[e].nombre + ' (E)') + '">' + esc(e === 'peru' ? 'Perú' : EJES[e].nombre.replace('Eje ', '')) + '</button>'; }).join('');
+  function pintarEjes() { [].forEach.call(selEje.children, function (b) { var on = b.dataset.ejeOp === estado.eje; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }); }
+  selEje.addEventListener('click', function (e) { var b = e.target.closest('[data-eje-op]'); if (b) { detenerRecorrido(); cambiarEje(b.dataset.ejeOp); } });
+  selEje.addEventListener('keydown', function (e) {
+    var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    e.preventDefault(); e.stopPropagation(); var n = ORDEN_EJES[(ORDEN_EJES.indexOf(estado.eje) + d + 4) % 4]; cambiarEje(n); selEje.querySelector('[data-eje-op="' + n + '"]').focus();
+  });
+  function cambiarEje(e) {
+    if (e !== 'peru' && !EJES[e]) return;
+    var antes = pendiente(CAPAS[estado.capa]); estado.eje = e; if (pendiente(CAPAS[estado.capa]) !== antes) { capasPorDefecto(); if (!pop.hidden) pintarCapasPop(); } limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps(); ir(vistaCap(CAPAS[estado.capa]));
+    var c = CAPAS[estado.capa], np = D.proyectos.filter(function (p) { return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }).length, nd = D.departamentos.filter(function (d) { return e === 'peru' || AMB[d.nombre] === EJES[e].ambito; }).length;
+    avisar(pendiente(c) ? NOM_EJE[e] + ': «' + c.n + '» está pendiente de información' : NOM_EJE[e] + ': ' + np + ' proyectos en el mapa y ' + (nd ? nd + ' departamentos con cifras' : 'ningún departamento con cifras'), EJES[e] ? EJES[e].color : '#575756');
+  }
+  var avisoT = 0;
+  function avisar(txt, col) { var a = $('#aviso'); a.textContent = txt; a.style.setProperty('--c', col); a.classList.add('ver'); clearTimeout(avisoT); avisoT = setTimeout(function () { a.classList.remove('ver'); }, 3500); }
+
   // ---- Encuadre de cada capítulo
   function vistaCap(c) {
     if (c.encuadre === 'peru') return vistaGeneral();
+    if (c.ejes.length && c.ejes.indexOf(estado.eje) < 0) return vistaEje();   // no salta a otra región
     if (c.encuadre === 'corredores') {
       var l = []; B.corredores.forEach(function (x) { x.lineas.forEach(function (p) { p.forEach(function (q) { l.push(q); }); }); });
       B.rutasE2.forEach(function (r) { [r.id_nodo_origen, r.id_nodo_destino].forEach(function (n) { var p = D.puntos[n]; if (p) l.push([p.lon, p.lat]); }); });
@@ -967,9 +1077,10 @@
   }
   function irCapa(i) {
     if (i < 0 || i >= CAPAS.length) return;
-    estado.capa = i; capasPorDefecto(); if (!pop.hidden) pintarCapasPop();
+    estado.capa = i; $('#aviso').classList.remove('ver'); capasPorDefecto(); if (!pop.hidden) pintarCapasPop();
     limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps();
     ir(vistaCap(CAPAS[i]));
+    var act = document.querySelector('.capa.activa'), cj = $('#panel .hoja-cuerpo'); if (act) cj.scrollTop += act.getBoundingClientRect().top - cj.getBoundingClientRect().top - 6;   // el capítulo abierto queda a la vista
   }
   function rutasCapa(id) { var s = {}; if (!estado.on.rutas_dsi) return s; proyectosCapa(id).forEach(function (p) { p.rutas.forEach(function (r) { s[r] = 1; }); }); return s; }
   function visibilidad() {
@@ -988,6 +1099,18 @@
       c.mat.uniforms.brillo.value = on && !ESTATICO ? 1 : 0;
       c.mat.uniforms.opac.value = hay ? (on ? 1 : 0.18) : 0.85;
       c.mat.depthTest = !on; c.mesh.renderOrder = on ? 9 : 5; c.on = on;
+    });
+    // ejes logísticos nacionales
+    var nodosEje = {};
+    MAPA.ejes.forEach(function (e) {
+      var on = !!(foco && foco.eje === e.id), vis = on || (estado.on.ejes && (ejeVigente() === 'peru' || ejeVigente() === e.id));
+      RUTAS_EJE[e.id].forEach(function (r) {
+        var c = CINTAS['eje:' + r]; if (!vis) { if (c) c.mesh.visible = false; return; }
+        c = cintaEje(r); c.mesh.visible = true; c.on = on; c.mat.uniforms.opac.value = hay && !on ? 0.2 : 0.95;
+        c.mat.uniforms.brillo.value = on && !ESTATICO ? 1 : 0; c.mat.depthTest = false; c.mesh.renderOrder = on ? 9 : 6;
+      });
+      if (vis && (!hay || on)) e.nodos.forEach(function (n) { nodosEje[n] = 1; });
+      if (ROT_EJE[e.id]) { ROT_EJE[e.id].base = !!vis && !hay; }
     });
     // corredores CRL
     Object.keys(CRL).forEach(function (k) {
@@ -1016,12 +1139,12 @@
       a.el.classList.toggle('sel', !!sel && a.pr.id === sel.id);
       a.el.classList.toggle('conectado', hay && !(sel && a.pr.id === sel.id) && (!!conect[a.pid] || !!(foco && foco.proy && foco.proy[a.pr.id])));
     });
-    capaDom.classList.toggle('atenuado', hay);
+    capaDom.classList.toggle('atenuado', hay); capaDom.classList.toggle('modo-ejes', !!estado.on.ejes);
     if (visibilidad.ult !== estado.sel) { visibilidad.ult = estado.sel; ponerVehiculos(sel ? sel.rutas : []); }
     Object.keys(ROT_PT).forEach(function (pid) {
       var a = ROT_PT[pid], enRuta = false;
       Object.keys(rs).forEach(function (r) { D.rutas[r].ramas.forEach(function (sq) { if (sq.indexOf(pid) >= 0) enRuta = true; }); });
-      a.base = !!(conect[pid] || nodosE2[pid] || (enRuta && !hay && a.tipo === 'externo')); a.capital = !!CAPITALES[pid];
+      a.base = !!(conect[pid] || nodosE2[pid] || nodosEje[pid] || (enRuta && !hay && a.tipo === 'externo')); a.capital = !!CAPITALES[pid];
       a.el.classList.toggle('conectado', !!conect[pid]);
     });
     pedir();
@@ -1030,6 +1153,7 @@
     var mv = valoresMetrica(), id = CAPAS[estado.capa].id;
     D.departamentos.forEach(function (d) {
       var el = ROT_DEP[d.nombre] && ROT_DEP[d.nombre].el; if (!el) return;
+      el.classList.toggle('fuera', !enEje(d.nombre));
       var b = el.querySelector('.badge'), mi = el.querySelector('.min');
       if (mv && mv.vals[d.nombre] != null) { b.hidden = false; b.textContent = mv.m.f(mv.vals[d.nombre]); } else b.hidden = true;
       if (id === 'sectores' && d.minerales.length) { mi.hidden = false; mi.innerHTML = d.minerales.map(function (x) { return '<b>' + esc(x) + '</b>'; }).join(''); } else mi.hidden = true;
@@ -1068,7 +1192,7 @@
     var con = '';
     if (pr.rutas.length) {
       con += pr.rutas.map(function (rid) {
-        var r = D.rutas[rid], g = (r.modo !== 'Vial' || r.trazo !== 'vias');
+        var r = D.rutas[rid], g = esquematica(r);
         var sec = r.ramas.map(function (sq) { return sq.filter(function (p) { return D.puntos[p].tipo !== 'mar'; }).map(nombrePunto).join(' → '); }).join('<br>');
         return '<div class="ruta"><div class="rnom"><i class="' + (g ? 'guion' : '') + '" style="--c:' + (r.modo === 'Ducto' ? '#D9A400' : (ESTADO_COLOR[r.estado] || '#575756')) + '"></i>' + esc(r.nombre) + '</div><div class="rsec">' + sec + '</div><div class="rnota">' + esc(r.estado + ' · ' + r.modo + (r.nota ? ' · ' + r.nota : '') + ' · Fuente: ' + r.fuente) + '</div></div>';
       }).join('');
@@ -1092,36 +1216,83 @@
     if (lista.length) setTimeout(function () { encuadrar(lista, 300); }, 40);
   }
   function abrirDep(n) {
-    var d = D.departamentos.filter(function (x) { return x.nombre === n; })[0]; if (!d) return;
+    var d = DEP[n], id = CAPAS[estado.capa].id, h = '', falta = [], eje = MAPA.ejes.filter(function (e) { return AMB[n] === e.ambito; })[0];
+    if (!CENTRO[n]) return;
     detenerRecorrido();
     estado.sel = null; estado.selDep = n; estado.foco = null; colorear(); visibilidad();
-    var id = CAPAS[estado.capa].id, h = '';
-    var eco = '<div class="cifra"><b>' + fmt(d.pbi, 1) + ' %</b><span>del PBI del Perú</span></div>' +
-      '<div class="cifra"><b>' + dinero(d.exp, 'USD') + '</b><span>en exportaciones (2025)</span></div>' +
-      '<div class="cifra"><b>' + dinero(d.productoUSD, 'USD') + '</b><span>' + esc(d.producto) + '</span></div>' +
-      '<p class="nota">Fuente: PPTX diap. 2 (INEI, MINCETUR, MINEM).</p>';
-    h += seccion('Economía', eco, id === 'terreno' || id === 'sectores');
-    var ic = d.iccr, pil = [['Infraestructura', ic.infra], ['Capital humano', ic.capital], ['Eficiencia de mercados', ic.mercados], ['Institucionalidad', ic.instit], ['Innovación', ic.innov]];
-    h += seccion('Competitividad (ICCR 2025)', '<div class="cifra"><b>Puesto ' + fmt(ic.puesto) + '</b><span>Índice total ' + fmt(ic.total, 1) + '</span></div><div class="pilares">' +
-      pil.map(function (p) { return '<span>' + p[0] + '</span><span class="b"><i style="width:' + (p[1] || 0) + '%"></i></span><span>' + fmt(p[1], 1) + '</span>'; }).join('') + '</div><p class="nota">Fuente: MEF (2026), PDF pág. 3.</p>', id === 'terreno');
-    var app = '<div class="cifra"><b>' + dinero(d.app.usd, 'USD') + '</b><span>' + fmt(d.app.n) + ' APP' + (d.app.adendas ? ' y ' + fmt(d.app.adendas) + ' adenda' + (d.app.adendas > 1 ? 's' : '') : '') + '</span></div>' +
-      '<div class="cifra"><b>' + dinero(d.pa.usd, 'USD') + '</b><span>' + fmt(d.pa.n) + ' Proyectos en Activos</span></div>' +
-      '<p class="nota">Los proyectos multirregionales se cuentan en cada departamento: no se suman entre departamentos. Fuente: PDF pág. 4.</p>';
-    h += seccion('APP y PA adjudicados', app, id === 'infra');
-    var ox = '<div class="cifra"><b>' + dinero(d.oxiAdj.soles, 'S/') + '</b><span>' + (d.oxiAdj.n != null ? fmt(d.oxiAdj.n) + ' intervenciones' : 'intervenciones (número no indicado)') + '</span></div>' +
-      (d.oxiAdj.destacadas.length ? '<p>Destacadas: ' + d.oxiAdj.destacadas.map(esc).join('; ') + '.</p>' : '') + '<p class="nota">2009-2026, al 14 de setiembre de 2026. Fuente: PDF pág. 9.</p>';
-    h += seccion('Obras por Impuestos adjudicadas', ox, id === 'infra');
-    var oc = '<div class="cifra"><b>' + dinero(d.oxiCart.soles, 'S/') + '</b><span>' + (d.oxiCart.n != null ? fmt(d.oxiCart.n) + ' intervenciones en cartera 2026' : 'en cartera 2026 (número no indicado)') + '</span></div>' +
-      (d.oxiCart.destacadas.length ? '<p>Destacada: ' + d.oxiCart.destacadas.map(esc).join('; ') + '.</p>' : '') +
-      '<div class="cifra"><b>' + dinero(d.tope.total, 'S/') + '</b><span>tope máximo OxI</span><small>Gob. regional ' + dinero(d.tope.gr, 'S/') + ' · gob. locales ' + dinero(d.tope.gl, 'S/') + ' · universidades ' + dinero(d.tope.univ, 'S/') + '</small></div>' +
-      '<p class="nota">Fuente: PDF págs. 10 y 11 (DS N.º 121-2026).</p>';
-    h += seccion('Oportunidades OxI', oc, id === 'oportunidades');
-    var extra = D.cifras['dep:' + n];
-    if (extra) h += seccion('Más sobre ' + esc(n), cifrasHTML('dep:' + n), false);
+    if (d) {
+      if (d.pbi != null || d.exp != null) h += seccion('Economía', '<div class="cifra"><b>' + fmt(d.pbi, 1) + ' %</b><span>del PBI del Perú</span></div>' +
+        '<div class="cifra"><b>' + dinero(d.exp, 'USD') + '</b><span>en exportaciones (2025)</span></div>' +
+        '<div class="cifra"><b>' + dinero(d.productoUSD, 'USD') + '</b><span>' + esc(d.producto) + '</span></div>' +
+        '<p class="nota">Fuente: PPTX diap. 2 (INEI, MINCETUR, MINEM).</p>', id === 'terreno' || id === 'sectores');
+      else falta.push('PBI', 'exportaciones');
+      var ic = d.iccr, pil = [['Infraestructura', ic.infra], ['Capital humano', ic.capital], ['Eficiencia de mercados', ic.mercados], ['Institucionalidad', ic.instit], ['Innovación', ic.innov]];
+      if (ic.total != null) h += seccion('Competitividad (ICCR 2025)', '<div class="cifra"><b>Puesto ' + fmt(ic.puesto) + '</b><span>Índice total ' + fmt(ic.total, 1) + '</span></div><div class="pilares">' +
+        pil.map(function (p) { return '<span>' + p[0] + '</span><span class="b"><i style="width:' + (p[1] || 0) + '%"></i></span><span>' + fmt(p[1], 1) + '</span>'; }).join('') + '</div><p class="nota">Fuente: MEF (2026), PDF pág. 3.</p>', id === 'terreno');
+      else falta.push('competitividad (ICCR)');
+      var ade = d.app.adendas ? ' y ' + fmt(d.app.adendas) + ' adenda' + (d.app.adendas > 1 ? 's' : '') : '', multi = '<p class="nota">Los proyectos multirregionales se cuentan en cada departamento: no se suman entre departamentos. Fuente: ';
+      if (d.appPa != null) h += seccion('APP y PA adjudicados', '<div class="cifra"><b>' + dinero(d.appPa, 'USD') + '</b><span>' + fmt(d.app.n) + ' APP' + ade + ' y ' + fmt(d.pa.n) + ' Proyectos en Activos</span></div>' + multi + 'PPT Corredor Norte (preliminar), diap. 7, que solo da el monto conjunto.</p>', true);
+      else if (d.app.usd != null) h += seccion('APP y PA adjudicados', '<div class="cifra"><b>' + dinero(d.app.usd, 'USD') + '</b><span>' + fmt(d.app.n) + ' APP' + ade + '</span></div>' +
+        '<div class="cifra"><b>' + dinero(d.pa.usd, 'USD') + '</b><span>' + fmt(d.pa.n) + ' Proyectos en Activos</span></div>' + multi + 'PDF pág. 4.</p>', id === 'infra');
+      if (d.oxiAdj.soles != null) h += seccion('Obras por Impuestos adjudicadas', '<div class="cifra"><b>' + dinero(d.oxiAdj.soles, 'S/') + '</b><span>' + (d.oxiAdj.n != null ? fmt(d.oxiAdj.n) + ' intervenciones' : 'intervenciones (número no indicado)') + '</span></div>' +
+        (d.oxiAdj.destacadas.length ? '<p>Destacadas: ' + d.oxiAdj.destacadas.map(esc).join('; ') + '.</p>' : '') + '<p class="nota">2009-2026, al 14 de setiembre de 2026. Fuente: PDF pág. 9.</p>', id === 'infra');
+      else falta.push('Obras por Impuestos');
+      if (d.oxiCart.soles != null) h += seccion('Oportunidades OxI', '<div class="cifra"><b>' + dinero(d.oxiCart.soles, 'S/') + '</b><span>' + (d.oxiCart.n != null ? fmt(d.oxiCart.n) + ' intervenciones en cartera 2026' : 'en cartera 2026 (número no indicado)') + '</span></div>' +
+        (d.oxiCart.destacadas.length ? '<p>Destacada: ' + d.oxiCart.destacadas.map(esc).join('; ') + '.</p>' : '') +
+        '<div class="cifra"><b>' + dinero(d.tope.total, 'S/') + '</b><span>tope máximo OxI</span><small>Gob. regional ' + dinero(d.tope.gr, 'S/') + ' · gob. locales ' + dinero(d.tope.gl, 'S/') + ' · universidades ' + dinero(d.tope.univ, 'S/') + '</small></div>' +
+        '<p class="nota">Fuente: PDF págs. 10 y 11 (DS N.º 121-2026).</p>', id === 'oportunidades');
+      if (D.cifras['dep:' + n]) h += seccion('Más sobre ' + esc(n), cifrasHTML('dep:' + n), false);
+    }
     var prs = D.proyectos.filter(function (p) { return p.deps.indexOf(n) >= 0; });
-    if (prs.length) h += seccion('Proyectos en el mapa (' + prs.length + ')', '<ul class="lista">' + prs.map(itemProyecto).join('') + '</ul>', id === 'servicios');
-    mostrarFicha('terreno', '#C3261F', n, 'Departamento', h);
-    var c = CENTRO[n]; ir({ x: X(c.lon), z: Z(c.lat) + 6, dist: 95 });
+    if (!d) h += '<div class="vacio"><b>Sin cifras de ' + esc(n) + '</b><p>Las fuentes no traen indicadores de este departamento' + (prs.length ? ', pero sí estos proyectos.' : '.') + '</p></div>';
+    if (prs.length) h += seccion('Proyectos en el mapa (' + prs.length + ')', '<ul class="lista">' + prs.map(itemProyecto).join('') + '</ul>', !d || id === 'servicios' || !!d.appPa);
+    if (falta.length) h += '<p class="nota sin-dato">Sin datos en las fuentes: ' + esc(falta.join(', ')) + '.</p>';
+    if (eje) h += '<p><button class="btn texto" data-eje="' + eje.id + '">Ver el ' + esc(eje.nombre) + '</button></p>';
+    mostrarFicha('terreno', eje ? eje.color : '#575756', n, 'Departamento' + (eje ? ' · ' + eje.nombre : ''), h);
+    var c = CENTRO[n]; ir({ x: X(c.lon), z: Z(c.lat) + 6, dist: n === 'Loreto' ? 190 : 95 });
+  }
+  // ---- Ficha de un eje logístico: participación, rutas, exportaciones, cifras por capítulo y proyectos
+  function abrirEje(id) {
+    var e = EJES[id]; if (!e) return;
+    var f = focoVacio(); f.eje = id; e.nodos.forEach(function (n) { f.nodos[n] = 1; });
+    var prs = D.proyectos.filter(function (p) { return ejesDe(p).indexOf(id) >= 0; }), adj = prs.filter(function (p) { return !esFuturo(p.estado); }), fut = prs.filter(function (p) { return esFuturo(p.estado); });
+    var h = '<p>' + esc(e.descripcion) + '</p>' + (cifrasHTML('ejes:' + id) || '');
+    h += seccion('Rutas (' + RUTAS_EJE[id].length + ')', '<ul class="lista-x">' + RUTAS_EJE[id].map(function (r) { var x = D.rutas[r]; return '<li><div class="ruta-eje"><span class="muestra ' + (x.modo === 'Fluvial' ? 'guion' : 'linea') + '" style="--c:' + e.color + '"></span><span>' + esc(x.nombre) + '<small>' + esc(x.nota) + '</small></span></div></li>'; }).join('') + '</ul>', true);
+    var ser = D.series['exp_' + id], sec = D.series['exp_sector_' + id];
+    if (ser) {
+      var an = ser.filter(function (x) { return /^\d{4}$/.test(x.c); }), par = ser.filter(function (x) { return !/^\d{4}$/.test(x.c); });
+      h += seccion('Exportaciones por año', '<svg class="graf" id="g-exp" data-serie="exp_' + id + '" role="img" aria-label="Exportaciones por año, en millones de dólares FOB; los valores están en la tabla"></svg>' +
+        '<div class="leyenda"><span><i style="--c:' + e.color + ';border-radius:.2rem"></i>Leído en la lámina</span><span><i class="trama" style="--c:' + e.color + '"></i>Por confirmar</span></div>' +
+        par.map(function (x) { return '<div class="cifra"><b>' + dinero(x.v, 'USD') + '</b><span>' + esc(x.c.replace('ene-set', 'enero a setiembre')) + '</span></div>'; }).join('') +
+        verTabla(tablaF(['Periodo', 'USD M FOB', ''], ser.map(function (x) { return [x.c, fmt(x.v), x.n ? 'CONFIRMAR' : '']; }), [1])) + '<p class="nota">La fuente no detalla qué departamentos suma. Fuente: ' + esc(ser[0].f) + '.</p>', true);
+    }
+    if (sec) { var ts = sec.reduce(function (s, x) { return s + x.v; }, 0); h += seccion('Exportaciones por sector', barras(sec.map(function (x) { return { et: x.c, v: x.v, col: e.color, txt: fmt(x.v) + ' (' + fmt(x.v / ts * 100, 0) + ' %)' }; })) + '<p class="nota">USD M, enero a setiembre de 2026. Fuente: ' + esc(sec[0].f) + '.</p>', true); }
+    CAPAS.forEach(function (c) { if (c.id === 'ejes') return; var x = cifrasHTML(c.id + ':' + id); if (x && !(sec && c.id === 'sectores')) h += seccion(esc(c.n), x, false); });
+    if (adj.length) h += seccion('Proyectos adjudicados (' + adj.length + ')', '<ul class="lista">' + adj.map(itemProyecto).join('') + '</ul>', false);
+    if (fut.length) h += seccion('Cartera y proyectos potenciales (' + fut.length + ')', '<ul class="lista">' + fut.map(itemProyecto).join('') + '</ul>', false);
+    if (id === 'centro') h += '<p class="nota sin-dato">Las fuentes no traen cifras por departamento ni exportaciones de este eje.</p>';
+    h += '<p class="nota">Fuente: ' + esc(e.fuente) + '.</p>';
+    mostrarFicha('Transporte', e.color, e.nombre, 'Eje logístico', h);
+    if (ser) setTimeout(graficoExp, 0);
+    enfocar(f, null); if (CAPAS[estado.capa].id === 'ejes') pintarPanel();
+    var q = e.encuadre; setTimeout(function () { var v = calcularEncuadre([[q[0], q[1]], [q[2], q[3]]], 720, 1.02, true); v.tilt = 0.45; v.az = 0; ir(v); }, 60);
+  }
+  function graficoExp() {   // columnas por año; trama = valor por confirmar
+    var svg = document.getElementById('g-exp'); if (!svg || !svg.clientWidth) return;
+    var W = svg.clientWidth, r = rem(), H = Math.round(r * 11), col = EJES[svg.dataset.serie.replace('exp_', '')].color, l = D.series[svg.dataset.serie].filter(function (x) { return /^\d{4}$/.test(x.c); });
+    var ml = r * 2.4, mt = r * 1.5, mb = r * 1.5, mx = Math.ceil(Math.max.apply(null, l.map(function (x) { return x.v; })) / 5000) * 5000, paso = (W - ml) / l.length, an = Math.max(3, paso - 2);
+    function Ys(v) { return mt + (1 - v / mx) * (H - mt - mb); }
+    var g = '<defs><pattern id="trama-exp" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="' + col + '" opacity=".25"/><rect width="2" height="5" fill="' + col + '"/></pattern></defs>';
+    for (var t = 0; t <= mx; t += mx > 20000 ? 10000 : 5000) g += '<line x1="' + ml + '" x2="' + W + '" y1="' + Ys(t) + '" y2="' + Ys(t) + '" stroke="#E3E5E4"/><text x="' + (ml - 5) + '" y="' + (Ys(t) + r * .35) + '" font-size="' + r + '" text-anchor="end" fill="#575756">' + fmt(t / 1000) + '</text>';
+    var tope = l.reduce(function (a, b) { return b.v > a.v ? b : a; });
+    l.forEach(function (x, i) {
+      var px = ml + i * paso + 1, y = Ys(x.v);
+      g += '<path d="M' + px + ' ' + Ys(0) + 'V' + (y + 3) + 'q0 -3 3 -3h' + Math.max(0, an - 6) + 'q3 0 3 3V' + Ys(0) + 'z" fill="' + (x.n ? 'url(#trama-exp)' : col) + '"/><rect class="zona" data-tip="' + esc(x.c + ': ' + dinero(x.v, 'USD')) + '" data-tip2="' + (x.n ? 'Por confirmar: rótulo tapado en la lámina' : '') + '" x="' + (px - 1) + '" y="' + mt + '" width="' + paso + '" height="' + (H - mt - mb) + '" fill="transparent"/>';
+      if (x === tope) g += '<text x="' + (px + an) + '" y="' + (y - r * .35) + '" font-size="' + r + '" text-anchor="end" fill="#3d3d3c" font-weight="700">' + fmt(x.v) + '</text>';
+      if (+x.c % 10 === 5) g += '<text x="' + Math.min(W - r * 1.2, px + an / 2) + '" y="' + (H - r * .3) + '" font-size="' + r + '" text-anchor="middle" fill="#575756">' + x.c + '</text>';
+    });
+    g += '<text x="0" y="' + r * .9 + '" font-size="' + r + '" fill="#575756">USD miles de millones</text>';
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('height', H); svg.innerHTML = g;
   }
   // ---- Fichas de la logística (corredor, ruta E2, cadena, acopio) y del estudio del Puerto Seco
   function enfocar(foco, lista) {
@@ -1248,11 +1419,13 @@
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('height', H); svg.innerHTML = g;
   }
   $('#ficha-cuerpo').addEventListener('click', function (e) { accion(e); });
-  $('#ficha-cuerpo').addEventListener('toggle', function (e) { if (e.target.querySelector && e.target.querySelector('#g-capacidad')) graficoCapacidad(); }, true);
+  $('#ficha-cuerpo').addEventListener('toggle', function (e) { if (e.target.querySelector && e.target.querySelector('#g-capacidad')) graficoCapacidad(); if (e.target.querySelector && e.target.querySelector('#g-exp')) graficoExp(); }, true);
+  $('#ficha-cuerpo').addEventListener('mouseover', function (e) { var z = e.target.closest('[data-tip]'); if (z) tip(z, z.dataset.tip, z.dataset.tip2); else tip(null); });
+  $('#ficha-cuerpo').addEventListener('mouseleave', function () { tip(null); });
   function limpiar(sinCamara) {
     var habia = estado.sel || estado.selDep || estado.foco;
     estado.sel = null; estado.selDep = null; estado.foco = null; ficha.hidden = true; tip(null);
-    if (CAPAS[estado.capa].id === 'cadenas' && habia) pintarPanel();
+    if (/^(cadenas|ejes)$/.test(CAPAS[estado.capa].id) && habia) pintarPanel();
     if (habia) colorear();
     visibilidad(); setTimeout(actualizarDesplazamiento, 30);
   }
@@ -1265,16 +1438,18 @@
   document.querySelector('[data-nav="home"]').innerHTML = ico('casa');
   $('#mandos').addEventListener('click', function (e) {
     var b = e.target.closest('[data-nav]'); if (!b) return; detenerRecorrido();
-    if (b.dataset.nav === 'in') zoom(0.7); else if (b.dataset.nav === 'out') zoom(1.4); else { limpiar(); ir(vistaGeneral()); }
+    if (b.dataset.nav === 'in') zoom(0.7); else if (b.dataset.nav === 'out') zoom(1.4); else { limpiar(); ir(vistaEje()); }
   });
   var recorrido = null, btnRec = $('#btn-recorrido');
   btnRec.innerHTML = ico('play');
-  function detenerRecorrido() { if (!recorrido) return; clearInterval(recorrido); recorrido = null; btnRec.setAttribute('aria-pressed', 'false'); btnRec.innerHTML = ico('play'); }
+  function detenerRecorrido() { if (!recorrido) return; clearInterval(recorrido); recorrido = null; btnRec.setAttribute('aria-pressed', 'false'); btnRec.innerHTML = ico('play'); var av = document.querySelector('#avance .corre'); if (av) av.classList.remove('corre'); }
   btnRec.onclick = function () {
     if (recorrido) { detenerRecorrido(); return; }
     btnRec.setAttribute('aria-pressed', 'true'); btnRec.innerHTML = ico('pausa');
-    irCapa(0);
-    recorrido = setInterval(function () { irCapa((estado.capa + 1) % CAPAS.length); }, 12000);
+    function sig(i) { while (pendiente(CAPAS[i % CAPAS.length])) i++; return i % CAPAS.length; }   // el recorrido salta los capítulos pendientes
+    irCapa(sig(0));
+    recorrido = setInterval(function () { irCapa(sig(estado.capa + 1)); }, 12000);
+    var av = document.querySelector('#avance .actual'); if (av) av.classList.add('corre');
   };
   window.addEventListener('keydown', function (e) {
     if (e.target.closest && e.target.closest('input,textarea')) return;
@@ -1282,12 +1457,13 @@
     if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); detenerRecorrido(); irCapa(estado.capa + 1); }
     else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); detenerRecorrido(); irCapa(estado.capa - 1); }
     else if (k >= '1' && k <= '9') { detenerRecorrido(); irCapa(+k - 1); }
-    else if (k === '0' || k === 'Home') { limpiar(); ir(vistaGeneral()); }
+    else if (k === '0' || k === 'Home') { limpiar(); ir(vistaEje()); }
     else if (k === 'Escape') limpiar();
     else if (k === '+' || k === '=') zoom(0.7);
     else if (k === '-') zoom(1.4);
     else if (k === 'f' || k === 'F') $('#btn-pantalla').click();
     else if (k === 't' || k === 'T') btnRec.click();
+    else if (k === 'e' || k === 'E') { detenerRecorrido(); cambiarEje(ORDEN_EJES[(ORDEN_EJES.indexOf(estado.eje) + 1) % 4]); }
   });
 
   // ---------------------------------------------------------------- Bucle
@@ -1339,12 +1515,13 @@
 
   // ---------------------------------------------------------------- Inicio
   tamano(); pintarPanel(); colorear(); visibilidad(); actualizarDeps();
-  ir(qs.get('capa') || qs.get('cap') ? vistaCap(CAPAS[estado.capa]) : vistaGeneral(), 0);
+  ir(qs.get('capa') || qs.get('cap') || qs.get('eje') ? vistaCap(CAPAS[estado.capa]) : vistaGeneral(), 0);
   requestAnimationFrame(cuadro);
   setTimeout(function () {
     $('#cargando').classList.add('fuera');
     if (qs.get('proyecto')) { seleccionar(qs.get('proyecto')); if (qs.get('vista')) setTimeout(function () { ir(GENERAL, 0); }, 80); }   // ?vista manda sobre el encuadre (revisión)
     else if (qs.get('dep')) abrirDep(qs.get('dep'));
+    else if (qs.get('ficha-eje')) abrirEje(qs.get('ficha-eje'));
     else if (qs.get('cadena')) abrirCadena(qs.get('cadena'));
     else if (qs.get('corredor')) abrirCorredor(qs.get('corredor'));
     else if (qs.get('ruta')) abrirRutaE2(qs.get('ruta'));
@@ -1366,5 +1543,5 @@
     pre.textContent = 'nodos ' + grafo().n + ' · ' + Math.round(performance.now() - t1) + ' ms\n' + info.join('\n') + '\nAVISOS: ' + (window.__avisos || []).join(' | ') + '\nTRENES: ' + TRAMO_TREN.map(function (par) { var tr = trazoTren(par), km = 0; if (tr) for (var q = 1; q < tr.length; q++) km += Math.hypot((tr[q][0] - tr[q - 1][0]) * 108, (tr[q][1] - tr[q - 1][1]) * 110.6); return par.join('-') + ' ' + (tr ? Math.round(km) + ' km' : 'SIN CAMINO'); }).join(' | ');
     document.body.appendChild(pre);
   }
-  window.__mapa = { estado: estado, seleccionar: seleccionar, abrirDep: abrirDep, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
+  window.__mapa = { estado: estado, cambiarEje: cambiarEje, abrirEje: abrirEje, COD: COD, seleccionar: seleccionar, abrirDep: abrirDep, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
 })();

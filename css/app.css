@@ -250,3 +250,71 @@ details.tabla > summary { color: var(--rojo); cursor: pointer; margin: .3rem 0; 
 #barra .acciones .btn.texto span { margin-left: .1rem; }
 #ficha-cuerpo { overflow-x: hidden; }
 .graf { display: block; width: 100%; }
+
+/* ---------- Selector de eje, capítulo «Ejes logísticos» y estados sin datos ---------- */
+#ejes { display: flex; background: var(--sup2); border-radius: 2rem; padding: .2rem; margin-left: auto; }
+#ejes button { border: 0; background: transparent; border-radius: 2rem; padding: 0 1rem; height: 2.1rem; font-weight: 500; color: var(--gris); transition: background var(--t), color var(--t); }
+#ejes button:hover { color: var(--c); }
+#ejes button[aria-checked="true"] { background: var(--c); color: #fff; box-shadow: 0 .05rem .25rem rgba(0,0,0,.2); }
+#ejes button:focus-visible { outline: .15rem solid var(--rojo); outline-offset: .1rem; }
+#ejes + .acciones { margin-left: 0; }
+.chip:disabled { opacity: .45; cursor: not-allowed; border-style: dashed; }
+.mini { margin: .2rem 0 0; font-size: 1rem; font-weight: 700; color: var(--tinta); }
+.vacio { border: .1rem dashed var(--gris2); border-radius: .6rem; padding: .7rem .8rem; margin: .2rem 0 .8rem; }
+.vacio b { color: var(--tinta); }
+.vacio p { margin: .2rem 0 0; }
+.muestra.guion { height: .3rem; background: repeating-linear-gradient(90deg, var(--c) 0 .4rem, transparent .4rem .65rem); }
+.leyenda i.trama { border-radius: .2rem; background: repeating-linear-gradient(45deg, var(--c) 0 .14rem, transparent .14rem .32rem); box-shadow: inset 0 0 0 .06rem var(--c); }
+.ruta-eje { padding: .35rem 0; display: grid; grid-template-columns: 1.6rem 1fr; gap: .45rem; align-items: center; color: var(--tinta); }
+.rot.eje { pointer-events: auto; cursor: pointer; border: .12rem solid #fff; background: var(--c); color: #fff; text-shadow: none; border-radius: 2rem; padding: .2rem .8rem; box-shadow: var(--sombra); }
+.rot.dep.fuera { opacity: .4; }
+.rot.dep.fuera .fila { display: none; }
+.lejos .mk { width: 1.5rem; height: 1.5rem; margin: -.75rem 0 0 -.75rem; }
+.lejos .mk svg { width: .95rem; height: .95rem; }
+@media (max-width: 900px) {
+  #barra { gap: .5rem; padding: 0 .5rem; }
+  #barra .titulo { display: none; }
+  #ejes button { padding: 0 .6rem; }
+}#barra .titulo { min-width: 0; flex: 1; }
+#barra h1 { white-space: nowrap; }
+#subtitulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* el capítulo ya se lee en el panel; queda para lectores de pantalla */
+.hoja-pie .btn { padding-left: .7rem; padding-right: .7rem; }
+.modo-ejes .rot.dep { font-size: .8rem; opacity: .6; }
+.modo-ejes.lejos .rot.dep, .modo-ejes.lejos .rot.ctx { display: none; }
+/* ---------- Principios de experiencia: avance, respuesta y estados vacíos ---------- */
+#avance { display: flex; gap: .2rem; padding: 0 .9rem .5rem; flex: none; }
+#avance i { flex: 1; height: .25rem; border-radius: .2rem; background: var(--linea); overflow: hidden; position: relative; }
+#avance i.hecho { background: #E3A09D; }
+#avance i.actual { background: var(--rojo); }
+#avance i.corre { background: var(--linea); }
+#avance i.corre::after { content: ''; position: absolute; inset: 0; background: var(--rojo); transform-origin: 0 0; animation: avanza 12s linear both; }
+.hoja.min #avance { display: none; }
+@keyframes avanza { from { transform: scaleX(0); } }
+.carga { width: min(22rem, 80vw); text-align: center; }
+.carga-b { height: .4rem; margin-top: .8rem; border-radius: .3rem; background: #d5d9d9; overflow: hidden; }
+.carga-b i { display: block; height: 100%; width: 0; background: var(--rojo); transition: width .3s; }
+#aviso { position: fixed; left: calc(50% + 8rem); bottom: 2.8rem; width: max-content; transform: translate(-50%, .6rem); z-index: 25; background: #fff; color: var(--tinta); border-left: .35rem solid var(--c, var(--rojo)); border-radius: .5rem; padding: .5rem .9rem; box-shadow: var(--sombra); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; max-width: 90vw; }
+#aviso.ver { opacity: 1; transform: translate(-50%, 0); }
+.vacio { animation: aparece .35s ease-out both; }
+@keyframes aparece { from { opacity: 0; transform: translateY(.5rem); } }
+@media (prefers-reduced-motion: reduce) {
+  #aviso, .carga-b i { transition: none; }
+  .vacio, #avance i.corre::after { animation: none; }
+}
+/* ---------- Celular: las hojas suben desde abajo y la ficha reemplaza a los capítulos ---------- */
+@media (max-width: 700px) {
+  .hoja, #ficha.ancha { top: auto; bottom: .5rem; left: .5rem; right: .5rem; width: auto; max-height: 46vh; }
+  #panel, #ficha { left: .5rem; right: .5rem; width: auto; }
+  body:has(#ficha:not([hidden])) #panel { display: none; }
+  #barra .logo { height: 1.5rem; }
+  #barra .acciones { gap: 0; }
+  #barra .acciones .btn.texto span, #btn-recorrido, #btn-pantalla { display: none; }
+  #ejes { margin: 0; }
+  #ejes button { padding: 0 .5rem; }
+  #mandos { top: 4rem; bottom: auto; right: .5rem; }
+  #atribucion { display: none; }
+  #aviso { bottom: auto; top: 4rem; width: auto; left: .5rem; right: 3.8rem; transform: none; }
+  #aviso.ver { transform: none; }
+}
+
+.pend { display: table; margin-top: .15rem; padding: 0 .5rem; border: .06rem dashed var(--gris2); border-radius: 1rem; font-size: 1rem; font-weight: 400; color: var(--gris); }
