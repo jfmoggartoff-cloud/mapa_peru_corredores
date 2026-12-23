@@ -720,7 +720,7 @@
   // Movimiento sutil: velocidad constante en distancia (no según el largo de la ruta), separación irregular,
   // tamaño de pantalla acotado, colores sobrios, giro suavizado y aparición gradual en los extremos.
   var VEH = [], geoCamion = M ? M.camion(0xFFFFFF) : null, geoBarco = M ? M.barco('cont') : null, geoRio = M ? M.barco('fluvial') : null, imRio = null;
-  var geoTren = M && M.tren ? M.tren() : null, imTren = null;
+  var geoTren = M && M.trenPiezas ? M.trenPiezas() : null, imTren = null, imVag = null, lineaTren = null, N_VAG = 5;   // locomotora y vagones van sueltos: cada pieza se apoya en la vía por sus dos bogies
   // Trenes: corren en los tramos ferroviarios que tocan la ruta del proyecto seleccionado.
   // Estaciones de referencia (solo para trazar el recorrido sobre la vía de OSM).
   var ESTACION = { matarani: [-72.106, -17.0], arequipa: [-71.53, -16.41], juliaca: [-70.13, -15.49], puno: [-70.02, -15.84], cusco: [-71.98, -13.52],
@@ -734,7 +734,7 @@
   var imCam = null, imBar = null, _mx = new THREE.Matrix4(), _qx = new THREE.Quaternion(), _px = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sx = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
   var TONOS_CAMION = [0xE9EAEA, 0xD5D7D8, 0xB9BDC0, 0x9FA1A2, 0xC9D6DF, 0xE9EAEA, 0xD9CBB4, 0xC3261F];
   function azar(a, b) { var h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-  function quitarVehiculos() { [imCam, imBar, imRio, imTren].forEach(function (im) { if (im) { escena.remove(im); im.dispose(); } }); imCam = imBar = imRio = imTren = null; VEH = []; }
+  function quitarVehiculos() { [imCam, imBar, imRio, imTren, imVag].forEach(function (im) { if (im) { escena.remove(im); im.dispose(); } }); if (lineaTren) { escena.remove(lineaTren); lineaTren.geometry.dispose(); lineaTren.material.dispose(); } imCam = imBar = imRio = imTren = imVag = lineaTren = null; VEH = []; }
   function ponerVehiculos(rutas) {
     quitarVehiculos(); if (!M) return;
     var col = new THREE.Color();
@@ -764,6 +764,7 @@
         if (!cerca(ESTACION[par[0]]) && !cerca(ESTACION[par[1]])) return;
         var tr = trazoTren(par); if (!tr || tr.length < 2) return;
         var P = [], L = [0];
+        for (var su = 0; su < 2; su++) { var cu = [tr[0]]; for (var c1 = 1; c1 < tr.length; c1++) { var qa = tr[c1 - 1], qb = tr[c1]; cu.push([qa[0] * 0.75 + qb[0] * 0.25, qa[1] * 0.75 + qb[1] * 0.25], [qa[0] * 0.25 + qb[0] * 0.75, qa[1] * 0.25 + qb[1] * 0.75]); } cu.push(tr[tr.length - 1]); tr = cu; }   // esquinas redondeadas: el tren serpentea en vez de quebrarse
         tr.forEach(function (q, j) { P.push(new THREE.Vector3(X(q[0]), altura(q[0], q[1]) + 0.07, Z(q[1]))); if (j) L.push(L[j - 1] + P[j].distanceTo(P[j - 1])); });
         var largo = L[L.length - 1]; if (largo < 2) return;
         var nt = largo > 30 ? 2 : 1;
@@ -772,7 +773,13 @@
       });
     }
     var cams = VEH.filter(function (v) { return !v.mar && !v.tren; }), trenes = VEH.filter(function (v) { return v.tren; }), nr = VEH.filter(function (v) { return v.rio; }).length, nb = VEH.length - cams.length - trenes.length - nr;
-    if (trenes.length) { imTren = new THREE.InstancedMesh(geoTren, matVeh, trenes.length); imTren.frustumCulled = false; imTren.onBeforeRender = limpiarProfundidad; imTren.renderOrder = 12; escena.add(imTren); }
+    if (trenes.length) { 
+      imVag = new THREE.InstancedMesh(geoTren.vagon, matVeh, trenes.length * N_VAG); imTren = new THREE.InstancedMesh(geoTren.loco, matVeh, trenes.length);
+      [imVag, imTren].forEach(function (im) { im.frustumCulled = false; im.renderOrder = 12; escena.add(im); }); imVag.onBeforeRender = limpiarProfundidad;
+      // la vía por la que corren, visible aunque la capa de ferrocarril esté apagada
+      var tv = [], ya = []; trenes.forEach(function (v) { if (ya.indexOf(v.P) >= 0) return; ya.push(v.P); for (var q = 1; q < v.P.length; q++) tv.push(v.P[q - 1], v.P[q]); });
+      lineaTren = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(tv), new THREE.LineBasicMaterial({ color: 0x3D3D3C, transparent: true, opacity: 0.85, depthWrite: false })); lineaTren.renderOrder = 11; escena.add(lineaTren);
+    }
     if (cams.length) {
       imCam = new THREE.InstancedMesh(geoCamion, matVeh, cams.length); imCam.frustumCulled = false; imCam.onBeforeRender = limpiarProfundidad; imCam.renderOrder = 12; escena.add(imCam);
       cams.forEach(function (v, k) { imCam.setColorAt(k, col.setHex(v.tono)); }); imCam.instanceColor.needsUpdate = true;
@@ -787,26 +794,42 @@
     return out.copy(v.P[lo]).lerp(v.P[hi], f);
   }
   function suaveEscalon(a, b, x) { var k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); }
+  // Tren articulado: s es lo que avanzó la locomotora desde la estación de salida; cada vagón va detrás, a su distancia,
+  // y se orienta con los dos puntos de la vía donde apoya sus bogies. Sale y entra a las estaciones vagón por vagón.
+  function ponerTren(v, n, e, paso, borde) {
+    var total = v.largo + e * (0.86 + N_VAG * 0.4);
+    if (v.s === undefined) v.s = v.d0; else if (!ESTATICO) v.s = (v.s + v.vel * paso) % total;
+    for (var k = 0; k <= N_VAG; k++) {
+      var s = v.s - e * (k ? 0.43 + (k - 1) * 0.4 : 0), b = e * (k ? 0.11 : 0.16), z = suaveEscalon(0, borde, s) * suaveEscalon(0, borde, v.largo - s) * e;
+      var a = Math.max(0, Math.min(v.largo, s + b)), c = Math.max(0, Math.min(v.largo, s - b)); if (v.dir < 0) { a = v.largo - a; c = v.largo - c; }
+      enRuta(v, a, _pa); enRuta(v, c, _pb); _px.copy(_pa).add(_pb).multiplyScalar(0.5);
+      _qx.setFromAxisAngle(_up, Math.atan2(-(_pa.z - _pb.z), _pa.x - _pb.x)); _sx.set(z, z, z); _mx.compose(_px, _qx, _sx);
+      if (k) imVag.setMatrixAt(n * N_VAG + k - 1, _mx); else imTren.setMatrixAt(n, _mx);
+    }
+  }
+  var ttVeh = 0;
   function actualizarVehiculos(tt) {
     if (!VEH.length) return false;
-    var ic = 0, ib = 0, ir2 = 0, it = 0, base = Math.max(35, Math.min(200, cam.dist)), aum = 2.1 - 0.8 * suaveEscalon(60, 300, cam.dist);   // tamaño en pantalla acotado; de cerca crecen para que se aprecie el modelo
+    var ic = 0, ib = 0, ir2 = 0, it = 0, base = cam.dist, aum = 1.4;   // siempre la misma proporción en pantalla, con cualquier zoom
+    var paso = Math.max(0, Math.min(0.1, tt - ttVeh)) * Math.min(1, base / 60), mira = Math.min(0.8, base * 0.03), borde = Math.min(1.5, base * 0.05); ttVeh = tt;   // de cerca también avanzan más despacio y giran siguiendo la vía
     VEH.forEach(function (v) {
-      var d = ESTATICO ? v.d0 : (((v.d0 + v.dir * v.vel * tt) % v.largo) + v.largo) % v.largo;
+      if (v.tren) { ponerTren(v, it++, base * 0.02, paso, borde); return; }
+      if (v.d === undefined) v.d = v.d0; else if (!ESTATICO) v.d = (v.d + v.dir * v.vel * paso + v.largo) % v.largo; var d = v.d;
       enRuta(v, d, _px);
-      // rumbo con anticipación de ±0,8 u para que no tiemble en las curvas cerradas
-      enRuta(v, Math.max(0, d - 0.8), _pa); enRuta(v, Math.min(v.largo, d + 0.8), _pb);
+      // rumbo con anticipación (hasta ±0,8 u) para que no tiemble en las curvas cerradas
+      enRuta(v, Math.max(0, d - mira), _pa); enRuta(v, Math.min(v.largo, d + mira), _pb);
       var ang = Math.atan2(-(_pb.z - _pa.z), _pb.x - _pa.x) + (v.dir < 0 ? Math.PI : 0);
       if (v.ang === null || ESTATICO) v.ang = ang; else { var dA = Math.atan2(Math.sin(ang - v.ang), Math.cos(ang - v.ang)); v.ang += dA * 0.12; }
       // carril: los que van en sentidos opuestos no se superponen
-      var lat = v.tren ? 0 : (v.mar ? 0.6 : 0.2) * v.dir * base * 0.01;   // el tren va sobre su vía
+      var lat = (v.mar ? 0.6 : 0.2) * v.dir * base * 0.01;
       _px.x += Math.sin(v.ang) * lat; _px.z += Math.cos(v.ang) * lat;
       if (v.mar) _px.y = (v.rio ? _px.y : 0.05) + Math.sin(tt * 1.3 + v.d0) * 0.015;
       // aparecen y desaparecen con suavidad en los extremos de la ruta
-      var e = base * (v.mar ? 0.0095 : 0.0105) * (v.tren ? 1 + (aum - 1) * 0.6 : aum) * suaveEscalon(0, 1.5, d) * suaveEscalon(0, 1.5, v.largo - d);
+      var e = base * (v.mar ? 0.0095 : 0.0105) * aum * suaveEscalon(0, borde, d) * suaveEscalon(0, borde, v.largo - d);
       _qx.setFromAxisAngle(_up, v.ang); _sx.set(e, e, e); _mx.compose(_px, _qx, _sx);
-      if (v.tren) imTren.setMatrixAt(it++, _mx); else if (v.rio) imRio.setMatrixAt(ir2++, _mx); else if (v.mar) imBar.setMatrixAt(ib++, _mx); else imCam.setMatrixAt(ic++, _mx);
+      if (v.rio) imRio.setMatrixAt(ir2++, _mx); else if (v.mar) imBar.setMatrixAt(ib++, _mx); else imCam.setMatrixAt(ic++, _mx);
     });
-    if (imCam) imCam.instanceMatrix.needsUpdate = true; if (imBar) imBar.instanceMatrix.needsUpdate = true; if (imRio) imRio.instanceMatrix.needsUpdate = true; if (imTren) imTren.instanceMatrix.needsUpdate = true;
+    if (imCam) imCam.instanceMatrix.needsUpdate = true; if (imBar) imBar.instanceMatrix.needsUpdate = true; if (imRio) imRio.instanceMatrix.needsUpdate = true; if (imTren) imTren.instanceMatrix.needsUpdate = imVag.instanceMatrix.needsUpdate = true;
     return !ESTATICO;
   }
   // vista 3D de la maqueta en la ficha (también para proyectos sin ubicación)
@@ -2085,5 +2108,5 @@
     pre.textContent = 'nodos ' + grafo().n + ' · ' + Math.round(performance.now() - t1) + ' ms\n' + info.join('\n') + '\nAVISOS: ' + (window.__avisos || []).join(' | ') + '\nTRENES: ' + TRAMO_TREN.map(function (par) { var tr = trazoTren(par), km = 0; if (tr) for (var q = 1; q < tr.length; q++) km += Math.hypot((tr[q][0] - tr[q - 1][0]) * 108, (tr[q][1] - tr[q - 1][1]) * 110.6); return par.join('-') + ' ' + (tr ? Math.round(km) + ' km' : 'SIN CAMINO'); }).join(' | ');
     document.body.appendChild(pre);
   }
-  window.__mapa = { pedir: pedir, render: render, estado: estado, MK: MK, enMar: function (x, z) { var k = celda(LON(x), LAT(z)); return k >= 0 && MASK[k] === 0; }, limites: limites, cambiarEje: cambiarEje, abrirEje: abrirEje, COD: COD, seleccionar: seleccionar, abrirDep: abrirDep, comparar: comparar, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
+  window.__mapa = { vehiculos: function () { return VEH; }, pedir: pedir, render: render, estado: estado, MK: MK, enMar: function (x, z) { var k = celda(LON(x), LAT(z)); return k >= 0 && MASK[k] === 0; }, limites: limites, cambiarEje: cambiarEje, abrirEje: abrirEje, COD: COD, seleccionar: seleccionar, abrirDep: abrirDep, comparar: comparar, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
 })();

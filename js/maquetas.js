@@ -452,9 +452,11 @@
   }
   function barco(tipo) { return fusionar(tipo === 'fluvial' ? convoy(true) : buqueLocal(tipo || 'cont', 1, COL.rojo, true)); }
   function tren() { return fusionar(trenLocal(4)); }
+  // el tren por piezas, cada una centrada en su origen, para que en el mapa cada vagón siga la vía por su cuenta
+  function trenPiezas() { const n = trenLocal(0).length, en = (L, x) => fusionar(L.map(p => parte(p.g, p.col, x, 0, 0))); return { loco: en(trenLocal(0), -0.63), vagon: en(trenLocal(1).slice(n), -0.2) }; }
   // piezas que usa js/modelos-proyecto.js para los tipos nuevos y las variantes
   const util = { PI, clamp, lerp, sstep, hash, ruido, COL, CONT, parte, caja, cil, torno, roca, malla, barra, perfil, campo, losa, base, cinta, tramo, marca, vanos, edificio, nave, contenedores, gruaMuelle, gruaPatio, arbol, arboleda, pegar, auto, camionChico,
     autos, tanque, poste, cerco, torre, cables, patioElectrico, tuberia, buqueLocal, convoy, remolcador, avion, via, bogie, trenLocal, C, amb, autopista: C.peaje,
     registrar(nombres, f) { Object.assign(POR_NOMBRE, nombres); rasgosDe = f; window.MAQUETAS.nombres = Object.keys(POR_NOMBRE); } };
-  window.MAQUETAS = { geo: geo, clave: claveDe, tiene: k => !!cache[k], recibir: recibir, olvidar: k => { delete cache[k]; }, camion: camion, barco: barco, tren: tren, nombres: Object.keys(POR_NOMBRE), util: util };
+  window.MAQUETAS = { geo: geo, clave: claveDe, tiene: k => !!cache[k], recibir: recibir, olvidar: k => { delete cache[k]; }, camion: camion, barco: barco, tren: tren, trenPiezas: trenPiezas, nombres: Object.keys(POR_NOMBRE), util: util };
 })();
