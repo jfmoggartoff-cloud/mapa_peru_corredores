@@ -6,6 +6,10 @@
   var qs = new URLSearchParams(location.search);
   var ESTATICO = qs.has('estatico') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (ESTATICO) document.body.classList.add('estatico');
+  // Pantalla táctil: controles más grandes y gestos. Se detecta sola; ?tactil=1 o ?tactil=0 la fijan
+  var TACTIL = qs.has('tactil') ? qs.get('tactil') !== '0' : matchMedia('(any-pointer: coarse)').matches, puntero = '', ultimoToque = -1e9, largo = false;
+  function modoTactil() { TACTIL = true; document.documentElement.classList.add('tactil'); }
+  if (TACTIL) modoTactil();
   var EJE = ['Ica', 'Ayacucho', 'Apurímac', 'Cusco', 'Madre de Dios', 'Puno', 'Arequipa', 'Moquegua', 'Tacna'];
   var $ = function (s) { return document.querySelector(s); };
   // Ejes logísticos (datos/mapa/ejes.csv) y a qué eje pertenece cada departamento (departamentos_peru.csv)
@@ -21,12 +25,15 @@
   var ICO = {
     capas: '<path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/>',
     chev: '<path d="m6 9 6 6 6-6"/>',
+    comparar: '<path d="M4 20V10h5v10zM15 20V4h5v16z"/><path d="M12 3v18"/>',
     cerrar: '<path d="M6 6l12 12M18 6 6 18"/>',
     casa: '<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/>',
     mas: '<path d="M12 5v14M5 12h14"/>',
     menos: '<path d="M5 12h14"/>',
     play: '<path class="f" d="M8 5v14l11-7z"/>',
     pausa: '<path d="M8 5v14M16 5v14"/>',
+    mano: '<path d="M9 11V5a1.5 1.5 0 0 1 3 0v5m0 0V8.500a1.500 1.500 0 0 1 3 0V11m0-1a1.500 1.500 0 0 1 3 0v4.500a6 6 0 0 1-6 6h-.8a6 6 0 0 1-4.700-2.300L4.300 15a1.600 1.600 0 0 1 2.400-2.100L9 15v-4"/>',
+    ampliar: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
     pantalla: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     ant: '<path d="M15 6l-6 6 6 6"/>', sig: '<path d="M9 6l6 6-6 6"/>',
     terreno: '<path d="m3 19 6-10 4 6 3-4 5 8z"/>',
@@ -83,6 +90,7 @@
   function idxCap(id) { for (var i = 0; i < CAPAS.length; i++) if (CAPAS[i].id === id) return i; return -1; }
   (function () {   // ?cap=<id>; ?capa=1…5 conserva los enlaces de la versión anterior
     var ant = ['terreno', 'infra', 'servicios', 'sectores', 'oportunidades'], c = qs.get('cap'), n = parseInt(qs.get('capa'), 10);
+    if (c === 'pseco') c = 'oportunidades';   // enlaces de cuando el Puerto Seco era un capítulo
     var i = c ? idxCap(c) : (n >= 1 && n <= 5 ? idxCap(ant[n - 1]) : -1); if (i >= 0) estado.capa = i;
   })();
   // El selector manda siempre: ningún capítulo cambia de región. Si el capítulo no tiene nada del eje elegido, queda «Pendiente».
@@ -92,8 +100,7 @@
     if (c.ejes.length) return c.ejes.indexOf(e) < 0;
     return !D.cifras[c.id + ':' + e] && !c.metricas.some(conDatos) && !D.proyectos.some(function (p) { return p.capas.indexOf(c.id) >= 0 && proyEnEje(p); });
   }
-  // «No aplica»: el tema solo existe en otro eje (el Puerto Seco está en Puno); «Pendiente»: falta la información
-  function noAplica(c) { return c.id === 'pseco' && pendiente(c); }
+  function ejesCon(c) { var e0 = estado.eje, l = ['norte', 'centro', 'sur'].filter(function (e) { estado.eje = e; return !pendiente(c); }); estado.eje = e0; return l; }   // ejes que sí tienen información del capítulo
   function enEje(n) { var e = ejeVigente(); return e === 'peru' || AMB[n] === EJES[e].ambito; }
   function ejesDe(p) { if (p.ejesCalc) return p.ejesCalc; var s = {}, me = Object.keys(p.montosEje || {}); if (me.length) return (p.ejesCalc = me); if (p.eje) s[p.eje.toLowerCase()] = 1; else p.deps.forEach(function (d) { MAPA.ejes.forEach(function (e) { if (AMB[d] === e.ambito) s[e.id] = 1; }); }); return (p.ejesCalc = Object.keys(s)); }
   function proyEnEje(p) { var e = ejeVigente(); return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }
@@ -159,7 +166,7 @@
   var lienzo = $('#escena');
   var render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, preserveDrawingBuffer: ESTATICO });
   render.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-  render.setClearColor(0xE9ECEC, 1);
+  render.setClearColor(0xCFE2EC, 1);   // mar
   var escena = new THREE.Scene();
   var camara = new THREE.PerspectiveCamera(32, 1, 1, 2000);
 
@@ -167,7 +174,7 @@
   var PIX = new Uint8Array(W * H * 4);
   var tex = new THREE.DataTexture(PIX, W, H, THREE.RGBAFormat);
   tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;   // el sombreador trabaja directamente con los colores de pantalla
   var SOMBRA = new Float32Array(W * H);
   (function sombreado() {
     var dx = (R.lon1 - R.lon0) / W * 111320 * Math.cos(LATC * Math.PI / 180), dy = (R.lat1 - R.lat0) / H * 110570, zf = 2.2;
@@ -199,61 +206,109 @@
     D.departamentos.forEach(function (d) { if (!enEje(d.nombre)) return; var v = m.v(d); vals[d.nombre] = v; if (v != null) { mn = Math.min(mn, v); mx = Math.max(mx, v); } });
     return { m: m, vals: vals, mn: mn, mx: mx, vacio: mn === Infinity };
   }
-  function colorear() {
-    var mv = valoresMetrica(), tintes = [];
-    var fuera = COD.map(function (n) { return ejeVigente() === 'peru' ? !DEP[n] : !enEje(n); });
-    for (var e = 0; e < COD.length; e++) {
-      var v = mv ? mv.vals[COD[e]] : null;
-      tintes[e] = (v == null) ? null : mezcla(RAMPA0, RAMPA1, mv.mx > mv.mn ? (v - mv.mn) / (mv.mx - mv.mn) : 1);
-    }
-    var selK = estado.selDep ? COD.indexOf(estado.selDep) + 1 : 0;
+  // El relieve se pinta una sola vez (color y, en el canal alfa, su sombra). El tinte de cada departamento lo pone la tarjeta gráfica con una paleta,
+  // así cambiar de capítulo no repinta nada y un color se funde con el otro.
+  // Paleta por zona: 0 mar y lagos; 1 a 25 departamentos; 26 y 27 territorio sin datos. TIN = rojo, verde, azul y fuerza; LAV = lavado a gris y lavado por selección
+  var NPAL = 28, TIN = new Float32Array(NPAL * 4), LAV = new Float32Array(NPAL * 2), palDe = null, palA = null, palT = 1, ZONA = new Uint8Array(W * H);
+  (function pintarBase() {
     for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
-      var k = j * W + i, m = MASK[k], a = ALT[k], c, lat = R.lat1 - (j + 0.5) / H * (R.lat1 - R.lat0);
+      var k = j * W + i, m = MASK[k], a = ALT[k], c, sh = 1, o = k * 4;
       if (m === 0) c = C_MAR;
       else if (m === 200 || m === 201) c = C_LAGO;
       else {
         if (a > 5000) c = mezcla(C_PUNA, C_NIEVE, Math.min(1, (a - 5000) / 500));
         else if (a > 3500) c = C_PUNA;
-        else if (a < 1300 && lat > -14.3 && i > FIN_COSTA[j]) c = C_SELVA;
+        else if (a < 1300 && R.lat1 - (j + 0.5) / H * (R.lat1 - R.lat0) > -14.3 && i > FIN_COSTA[j]) c = C_SELVA;
         else if (a < 900) c = C_COSTA;
         else c = C_SIERRA;
-        var sh = 0.62 + 0.5 * SOMBRA[k];
-        c = [c[0] * sh, c[1] * sh, c[2] * sh];
-        if (m >= 1 && m <= COD.length && !fuera[m - 1]) {
-          if (tintes[m - 1]) c = mezcla(c, tintes[m - 1].map(function (x) { return x * (0.8 + 0.25 * SOMBRA[k]); }), 0.55);
-          if (selK && m !== selK) c = mezcla(c, [250, 250, 250], 0.35);
-        } else c = mezcla(c, [246, 246, 245], m <= 100 ? 0.55 : 0.68);
+        sh = 0.62 + 0.5 * SOMBRA[k]; ZONA[k] = m <= COD.length ? m : m <= 100 ? 26 : 27;
       }
-      var o = k * 4; PIX[o] = Math.min(255, c[0]); PIX[o + 1] = Math.min(255, c[1]); PIX[o + 2] = Math.min(255, c[2]); PIX[o + 3] = 255;
+      PIX[o] = Math.min(255, c[0] * sh); PIX[o + 1] = Math.min(255, c[1] * sh); PIX[o + 2] = Math.min(255, c[2] * sh); PIX[o + 3] = Math.min(255, SOMBRA[k] * 255);
     }
-    tex.needsUpdate = true; pedir();
+    tex.needsUpdate = true;
+  })();
+  var texZona = new THREE.DataTexture(ZONA, W, H, THREE.RedFormat); texZona.magFilter = texZona.minFilter = THREE.NearestFilter; texZona.unpackAlignment = 1; texZona.needsUpdate = true;
+  var matTerreno = new THREE.ShaderMaterial({
+    uniforms: { base: { value: tex }, zona: { value: texZona }, tam: { value: new THREE.Vector2(W, H) }, tin: { value: TIN }, lav: { value: LAV } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D base; uniform sampler2D zona; uniform vec2 tam; uniform vec4 tin[28]; uniform vec2 lav[28]; varying vec2 vUv;\n' +
+      'void main() { vec4 b = texture2D(base, vUv); vec2 p = vUv * tam - 0.5, i = floor(p), f = p - i; vec4 t = vec4(0.0); vec2 l = vec2(0.0);\n' +
+      'for (int q = 0; q < 4; q++) { vec2 o = vec2(float(q - (q / 2) * 2), float(q / 2)); float w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);\n' +
+      'int z = int(texture2D(zona, (i + o + 0.5) / tam).r * 255.0 + 0.5); vec4 c = tin[z]; t += vec4(c.rgb * c.a, c.a) * w; l += lav[z] * w; }\n' +
+      'vec3 c = b.rgb * (1.0 - t.a) + t.rgb * (0.8 + 0.25 * b.a); c = mix(c, vec3(0.98), l.y); c = mix(c, vec3(0.965, 0.965, 0.961), l.x); gl_FragColor = vec4(c, 1.0); }' });
+  function colorear() {
+    var mv = valoresMetrica(), T = new Float32Array(NPAL * 4), L = new Float32Array(NPAL * 2), q;
+    var cmpD = estado.cmp && estado.cmp.tipo === 'dep' ? estado.cmp.ids : [], haySel = estado.selDep || cmpD.length;
+    COD.forEach(function (n, e) {
+      var z = e + 1, v = mv ? mv.vals[n] : null, c, enCmp = cmpD.indexOf(n) >= 0, fuera = !enCmp && (ejeVigente() === 'peru' ? !DEP[n] : !enEje(n));
+      if (fuera) { L[z * 2] = 0.55; return; }
+      if (v != null) { c = mezcla(RAMPA0, RAMPA1, mv.mx > mv.mn ? (v - mv.mn) / (mv.mx - mv.mn) : 1); T.set([c[0] / 255, c[1] / 255, c[2] / 255, 0.55], z * 4); }
+      if (haySel && estado.selDep !== n && !enCmp) L[z * 2 + 1] = 0.35;
+    });
+    L[52] = 0.55; L[54] = 0.68;
+    Object.keys(ROT_DEP).forEach(function (n) { ROT_DEP[n].el.classList.toggle('en-cmp', cmpD.indexOf(n) >= 0); });
+    var primera = !palA; if (!primera && palA.T.every(function (x, k) { return x === T[k]; }) && palA.L.every(function (x, k) { return x === L[k]; })) return;
+    var D0 = { T: TIN.slice(), L: LAV.slice() }, A = { T: T, L: L };
+    palA = { T: T.slice(), L: L.slice() };
+    for (q = 0; q < NPAL; q++) {   // sin tinte en un extremo: se usa el color del otro, para que solo cambie la fuerza
+      var k = q * 4; if (!T[k + 3]) for (var r = 0; r < 3; r++) T[k + r] = D0.T[k + r]; else if (!D0.T[k + 3]) for (var s = 0; s < 3; s++) D0.T[k + s] = T[k + s];
+    }
+    palDe = { de: D0, a: A }; palT = primera || ESTATICO ? 1 : 0; fundirPaleta(0); pedir();
+  }
+  function fundirPaleta(dt) {
+    if (!palDe) return false; palT = Math.min(1, palT + dt / 0.55); var e = palT * palT * (3 - 2 * palT), i;
+    for (i = 0; i < TIN.length; i++) TIN[i] = palDe.de.T[i] + (palDe.a.T[i] - palDe.de.T[i]) * e;
+    for (i = 0; i < LAV.length; i++) LAV[i] = palDe.de.L[i] + (palDe.a.L[i] - palDe.de.L[i]) * e;
+    if (palT >= 1) palDe = null; return true;
   }
 
   // Malla del relieve (paso 2) con zócalo
+  var TERRENO = [];
   (function malla() {
-    var g = new THREE.BufferGeometry(), n = MW * MH, P = new Float32Array(n * 3), UV = new Float32Array(n * 2), idx = [];
+    var n = MW * MH, P = new Float32Array(n * 3), UV = new Float32Array(n * 2);
     for (var j = 0; j < MH; j++) for (var i = 0; i < MW; i++) {
       var v = j * MW + i, lon = R.lon0 + (i * S + 0.5) / W * (R.lon1 - R.lon0), lat = R.lat1 - (j * S + 0.5) / H * (R.lat1 - R.lat0);
       P[v * 3] = X(lon); P[v * 3 + 1] = HM[v]; P[v * 3 + 2] = Z(lat);
       UV[v * 2] = (i * S + 0.5) / W; UV[v * 2 + 1] = (j * S + 0.5) / H;
-      if (i < MW - 1 && j < MH - 1) idx.push(v, v + MW, v + 1, v + 1, v + MW, v + MW + 1);
     }
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(UV, 2)); g.setIndex(idx);
-    var mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex }));
-    mesh.name = 'terreno'; escena.add(mesh); window.__terreno = mesh;
-    // zócalo
-    var zp = [], zi = [], base = -1.4;
-    function borde(lista) {
-      var s0 = zp.length / 3;
-      lista.forEach(function (v) { zp.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], P[v * 3], base, P[v * 3 + 2]); });
-      for (var q = 0; q < lista.length - 1; q++) { var a = s0 + q * 2; zi.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    // En bloques, para dibujar solo los que se ven. De lejos se usa la mitad del detalle: a esa distancia no se distingue
+    var pos = new THREE.BufferAttribute(P, 3), uv = new THREE.BufferAttribute(UV, 2), mat = matTerreno, B = 64, F = 16;
+    [1, 2].forEach(function (d) {
+      var gr = new THREE.Group(); gr.visible = d === 1; escena.add(gr); TERRENO.push(gr); if (d === 2) gr.position.y = -0.12;
+      for (var j0 = 0; j0 < MH - 1; j0 += B) for (var i0 = 0; i0 < MW - 1; i0 += B) {
+        var ix = [], i1 = Math.min(i0 + B, MW - 1), j1 = Math.min(j0 + B, MH - 1), lo = 1e9, hi = -1e9;
+        for (var f = i0; f < i1; f += F) for (var j = j0; j < j1; j += d) for (var i = f; i < Math.min(f + F, i1); i += d) {   // en franjas angostas: la tarjeta gráfica reutiliza más vértices
+          var i2 = Math.min(i + d, MW - 1), j2 = Math.min(j + d, MH - 1), a = j * MW + i, b = j2 * MW + i, c = j * MW + i2, e = j2 * MW + i2; ix.push(a, b, c, c, b, e); lo = Math.min(lo, HM[a]); hi = Math.max(hi, HM[a]);
+        }
+        var g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1));
+        var p0 = new THREE.Vector3(P[(j0 * MW + i0) * 3], lo, P[(j0 * MW + i0) * 3 + 2]), p1 = new THREE.Vector3(P[(j1 * MW + i1) * 3], hi, P[(j1 * MW + i1) * 3 + 2]);
+        g.boundingSphere = new THREE.Sphere(p0.clone().add(p1).multiplyScalar(0.5), p0.distanceTo(p1) / 2 + 1); gr.add(new THREE.Mesh(g, mat));
+      }
+    });
+
+  })();
+  // Entorno: mar y tierra alrededor del relieve nacional (js/entorno.js), para que el mapa no muestre su corte
+  (function entorno() {
+    var N = window.ENTORNO; if (!N) return;
+    var alt = b64(N.alt), xs = [], ys = [], P = [], UV = [], idx = [], q, lonF = N.alon + (N.aw - 1) * N.paso, latF = N.alat - (N.ah - 1) * N.paso;
+    [-300, N.lon0, -100, -90].forEach(function (v) { xs.push(v); }); for (q = 0; q < N.aw; q++) xs.push(N.alon + q * N.paso); [lonF + 1.5, lonF + 4, -50, N.lon1, 150].forEach(function (v) { xs.push(v); });
+    [180, N.lat1, 12, N.alat + 4, N.alat + 1.5].forEach(function (v) { ys.push(v); }); for (q = 0; q < N.ah; q++) ys.push(N.alat - q * N.paso); [latF - 1.5, latF - 4, -34, N.lat0, -200].forEach(function (v) { ys.push(v); });
+    function h(lon, lat) {   // fuera de la zona con relieve, la altura del borde baja hasta el llano
+      var i = Math.max(0, Math.min(N.aw - 1, Math.round((lon - N.alon) / N.paso))), j = Math.max(0, Math.min(N.ah - 1, Math.round((N.alat - lat) / N.paso)));
+      var d = Math.max(N.alon - lon, lon - lonF, lat - N.alat, latF - lat, 0); return alt[j * N.aw + i] * 25 * EXAG * Math.max(0, 1 - d / 4) - 0.02;
     }
-    var top = [], bot = [], izq = [], der = [];
-    for (var i2 = 0; i2 < MW; i2++) { top.push(i2); bot.push((MH - 1) * MW + i2); }
-    for (var j2 = 0; j2 < MH; j2++) { izq.push(j2 * MW); der.push(j2 * MW + MW - 1); }
-    borde(top); borde(bot); borde(izq); borde(der);
-    var gz = new THREE.BufferGeometry(); gz.setAttribute('position', new THREE.Float32BufferAttribute(zp, 3)); gz.setIndex(zi);
-    escena.add(new THREE.Mesh(gz, new THREE.MeshBasicMaterial({ color: 0xF7F7F6, side: THREE.DoubleSide })));
+    ys.forEach(function (la) { xs.forEach(function (lo) { P.push(X(lo), h(lo, la), Z(la)); UV.push(Math.max(0, Math.min(1, (lo - N.lon0) / (N.lon1 - N.lon0))), Math.max(0, Math.min(1, (la - N.lat0) / (N.lat1 - N.lat0)))); }); });
+    var n = xs.length, m = N.paso;
+    for (var j = 0; j < ys.length - 1; j++) for (var i = 0; i < n - 1; i++) {
+      if (xs[i] > R.lon0 + m && xs[i + 1] < R.lon1 - m && ys[j] < R.lat1 - m && ys[j + 1] > R.lat0 + m) continue;   // bajo el relieve nacional no hace falta
+      var v = j * n + i; idx.push(v, v + n, v + 1, v + 1, v + n, v + n + 1);
+    }
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx);
+    var img = new Image(); img.onload = function () {
+      var te = new THREE.Texture(img); te.colorSpace = THREE.SRGBColorSpace; te.anisotropy = 4; te.needsUpdate = true;
+      escena.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: te }))); pedir();
+    };
+    img.src = N.img;
   })();
 
   // Líneas apoyadas en el relieve
@@ -275,7 +330,13 @@
       }
     });
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    var l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: opac, depthWrite: false }));
+    var ml = new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: opac, depthWrite: false });
+    ml.onBeforeCompile = function (s) {   // ríos y vías se desvanecen al llegar al borde de los datos, en vez de cortarse
+      s.uniforms.caja = { value: new THREE.Vector4(X(R.lon0), Z(R.lat1), X(R.lon1), Z(R.lat0)) };
+      s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec2 vXZ;\nvoid main() {\nvXZ = position.xz;');
+      s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec2 vXZ; uniform vec4 caja;\nvoid main() {').replace('#include <opaque_fragment>', '#include <opaque_fragment>\nvec2 bd = min(vXZ - caja.xy, caja.zw - vXZ); gl_FragColor.a *= smoothstep(0.0, 7.0, min(bd.x, bd.y));');
+    };
+    var l = new THREE.LineSegments(g, ml);
     escena.add(l); return l;
   }
   var depsEje = [], depsOtros = [];
@@ -295,10 +356,10 @@
     for (var m = 1; m < tam; m++) if (n[m]) CENTRO[COD[m - 1]] = { lon: R.lon0 + (sx[m] / n[m] + 0.5) / W * (R.lon1 - R.lon0), lat: R.lat1 - (sy[m] / n[m] + 0.5) / H * (R.lat1 - R.lat0) };
   })();
   // Posición de los rótulos de departamento (dentro de cada departamento, sin chocar con los vecinos)
-  var ROTULO = { 'Ica': [-76.15, -13.95], 'Ayacucho': [-73.85, -15.15], 'Apurímac': [-72.85, -14.3], 'Cusco': [-72.25, -12.6], 'Madre de Dios': [-70.4, -11.85],
-    'Puno': [-70.0, -14.55], 'Arequipa': [-72.65, -15.85], 'Moquegua': [-70.95, -16.6], 'Tacna': [-70.0, -17.6],
+  var ROTULO = { 'Ica': [-76.15, -13.95], 'Ayacucho': [-73.85, -15.15], 'Apurímac': [-72.85, -14.3], 'Cusco': [-71.95, -13.3], 'Madre de Dios': [-70.4, -11.85],
+    'Puno': [-70.0, -14.55], 'Arequipa': [-72.8, -16.06], 'Moquegua': [-70.7, -16.85], 'Tacna': [-70.0, -17.75],
     'Tumbes': [-82.0, -3.55], 'Piura': [-82.6, -5.0], 'Lambayeque': [-82.0, -6.65], 'Cajamarca': [-78.7, -6.5], 'Amazonas': [-77.9, -4.75], 'La Libertad': [-81.1, -8.15], 'Áncash': [-80.2, -9.75], 'San Martín': [-76.5, -7.35], 'Loreto': [-74.6, -4.55],
-    'Lima': [-78.45, -10.95], 'Callao': [-78.15, -12.65], 'Huánuco': [-76.2, -9.35], 'Pasco': [-75.3, -10.35], 'Junín': [-74.75, -11.75], 'Huancavelica': [-74.95, -13.05], 'Ucayali': [-73.4, -9.9] };   // la costa norte va sobre el mar, para no encimarse
+    'Lima': [-78.45, -10.95], 'Callao': [-78.15, -12.65], 'Huánuco': [-76.2, -9.35], 'Pasco': [-74.95, -10.2], 'Junín': [-74.75, -11.75], 'Huancavelica': [-75.05, -13.4], 'Ucayali': [-73.4, -9.9] };   // la costa norte va sobre el mar, para no encimarse
 
   // ---------------------------------------------------------------- Rutas sobre vías reales
   var GRS = {}, NAVEGABLES = /huallaga|mara[ñn][oó]n|amazonas/i;   // red: false = vías, true = ferrocarril, 'rio' = ríos del Canal de Navegación Amazónico
@@ -452,7 +513,8 @@
   var PARES_E2 = {}; B.rutasE2.forEach(function (r) { (PARES_E2[parE2(r)] = PARES_E2[parE2(r)] || []).push(r.id_ruta_e2); });
 
   // ---------------------------------------------------------------- Anclas DOM (marcadores y rótulos)
-  var anclas = [], capaDom = $('#anclas');
+  // Los elementos de #anclas son transparentes: reciben el toque y el teclado. Lo que se ve lo dibuja js/rotulos.js en un solo lienzo
+  var anclas = [], capaDom = $('#anclas'), ROT = window.Rotulos(capaDom, $('#rotulos'), function () { pedir(); });
   function ancla(el, lon, lat, alto) { var a = { el: el, p: pos(lon, lat, alto || 0.12), vis: true }; anclas.push(a); capaDom.appendChild(el); return a; }
   // rótulos de departamento
   var ROT_DEP = {};
@@ -492,16 +554,21 @@
   });
   // marcadores de proyectos (uno por proyecto y punto)
   var MK = [];
+  function enTierra(lon, lat) {   // si el punto cae en una celda de mar (muelles, por la resolución del relieve), usa la tierra más cercana
+    var k = celda(lon, lat); if (k < 0 || MASK[k] !== 0) return [lon, lat];
+    for (var r = 0.005; r < 0.15; r += 0.005) for (var g = 0; g < 24; g++) { var lo = lon + Math.cos(g * Math.PI / 12) * r, la = lat + Math.sin(g * Math.PI / 12) * r, m = celda(lo, la); if (m >= 0 && MASK[m] !== 0) return [lo, la]; }
+    return [lon, lat];
+  }
   D.proyectos.forEach(function (pr) {
     pr.puntos.forEach(function (pid) {
       var p = D.puntos[pid]; if (!p) return;
       var el = document.createElement('button'), col = SECTOR_COLOR[pr.sector] || '#575756';
       el.className = 'mk' + (esFuturo(pr.estado) ? ' hueco' : '') + (OSCURO[pr.sector] && !esFuturo(pr.estado) ? ' oscuro' : '');
       el.style.setProperty('--c', col); el.innerHTML = ico(pr.sector); el.setAttribute('aria-label', pr.nombre);
-      el.addEventListener('click', function (ev) { ev.stopPropagation(); seleccionar(pr.id); });
-      el.addEventListener('mouseenter', function () { tip(el, pr.nombre, pr.estado + (pr.puntos.length > 1 ? ' · ' + p.nombre : '')); });
+      el.addEventListener('click', function (ev) { ev.stopPropagation(); tocarMarca(a); });
+      el.addEventListener('mouseenter', function () { if (a.junto && a.junto.length) tip(el, (a.junto.length + 1) + ' proyectos en esta zona', textoGrupo(a)); else tip(el, pr.nombre, pr.estado + (pr.puntos.length > 1 ? ' · ' + p.nombre : '')); });
       el.addEventListener('mouseleave', function () { tip(null); });
-      var a = ancla(el, p.lon, p.lat, 0.15); a.pr = pr; a.pid = pid; MK.push(a);
+      var q = enTierra(p.lon, p.lat), a = ancla(el, q[0], q[1], 0.15); a.pr = pr; a.pid = pid; MK.push(a);
     });
   });
   // centros de acopio (E1) y rótulos de corredores
@@ -534,7 +601,7 @@
   });
   // ---------------------------------------------------------------- Maquetas 3D (modelos de la maqueta original)
   // Aparecen al acercarse (cam.dist < UMBRAL) o al tocar el proyecto; su tamaño sigue a la cámara (escala de símbolo).
-  var UMBRAL = 100, ESC_MOD = 0.012, M = window.MAQUETAS;
+  var UMBRAL = 100, ESC_MOD = 0.0085, M = window.MAQUETAS;
   escena.add(new THREE.HemisphereLight(0xFFFFFF, 0xB9B2A4, 2.1));
   var sol = new THREE.DirectionalLight(0xFFFFFF, 2.2); sol.position.set(-60, 120, -40); escena.add(sol);
   var matMod = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -550,41 +617,101 @@
       var t = a / 16 * Math.PI * 2, dl = Math.cos(t) * r * 0.012, dt = Math.sin(t) * r * 0.012, k = celda(lon + dl, lat + dt);
       if (k >= 0 && MASK[k] === 0) { sx += Math.cos(t) / r; sz -= Math.sin(t) / r; }
     }
-    return (sx || sz) ? Math.atan2(-sz, sx) : 0;
+    return (sx || sz) ? Math.atan2(-sz, sx) : null;   // null: no hay mar cerca
   }
+  function modeloDe(pr, p) { return pr.maqueta === 'puerto' && p && haciaMar(p.lon, p.lat) === null ? 'puerto fluvial' : pr.maqueta; }
+  // El modelo se arma la primera vez que hace falta (así el mapa abre igual de rápido)
   MK.forEach(function (a, i) {
-    var g = M && M.geo(a.pr.maqueta, new THREE.Color(SECTOR_COLOR[a.pr.sector] || '#575756').getHex()); if (!g) return;
-    var p = D.puntos[a.pid], grupo = new THREE.Group();
-    var cuerpo = new THREE.Mesh(g, matMod); cuerpo.userData.pr = a.pr.id;
-    cuerpo.rotation.y = g.userData.mar ? haciaMar(p.lon, p.lat) : (((i * 2654435761) >>> 0) % 628) / 100;
-    grupo.add(cuerpo);
-    var aro = new THREE.Mesh(geoAro, new THREE.MeshBasicMaterial({ color: ESTADO_COLOR[a.pr.estado] || '#575756', transparent: true, opacity: 0.9, depthWrite: false, depthTest: false })); aro.renderOrder = 4;
-    aro.scale.setScalar(g.boundingSphere.radius * 0.95); aro.material.opacity = 0.75; aro.position.y = 0.03; grupo.add(aro);
-    grupo.position.copy(pos(p.lon, p.lat, 0)); if (g.userData.mar) grupo.position.y = Math.max(grupo.position.y, 0.02);
-    grupo.visible = false; escena.add(grupo);
-    a.mod = { lon: p.lon, lat: p.lat, mar: g.userData.mar, grupo: grupo, cuerpo: cuerpo, alto: g.boundingBox.max.y, radio: g.boundingSphere.radius, k: 0, meta: 0 };
+    if (!M || M.nombres.indexOf(a.pr.maqueta) < 0) return;
+    var p = D.puntos[a.pid], q = enTierra(p.lon, p.lat), grupo = new THREE.Group(), rumbo = haciaMar(p.lon, p.lat), mar = /^(puerto|desaladora)$/.test(a.pr.maqueta) && rumbo !== null;
+    grupo.position.copy(pos(q[0], q[1], 0)); grupo.visible = false; escena.add(grupo);
+    a.mod = { lon: q[0], lat: q[1], mar: mar, giro: mar ? Math.round(rumbo * 8 / Math.PI) * Math.PI / 8 : [-0.35, 0, 0.3][i % 3], nombre: modeloDe(a.pr, p), grupo: grupo, cuerpo: null, alto: 1, radio: 3.4, k: 0, meta: 0, pid: a.pid };
   });
-  // varios proyectos en un mismo punto: las maquetas se separan
-  (function () {
-    var porPunto = {};
-    MK.forEach(function (a) { if (a.mod) (porPunto[a.pid] = porPunto[a.pid] || []).push(a); });
-    Object.keys(porPunto).forEach(function (k) { var l = porPunto[k]; l.forEach(function (a, i) { a.mod.lado = i - (l.length - 1) / 2; }); });
-  })();
+  function modeloListo(m, pr) { return M.geo(m.nombre, new THREE.Color(SECTOR_COLOR[pr.sector] || '#575756').getHex(), m.giro, { id: pr.id, pid: m.pid, dep: pr.deps[0] }); }
+  function claveMod(m, pr) { return M.clave(m.nombre, new THREE.Color(SECTOR_COLOR[pr.sector] || '#575756').getHex(), m.giro, { id: pr.id, pid: m.pid, dep: pr.deps[0] }); }
+  // Los modelos se arman en otro hilo (js/taller.js), de a uno: primero los que se están mirando
+  var TALLER = { hilo: null, cola: [], avisa: {}, pide: null,
+    listo: function (m, pr) { var k = claveMod(m, pr); return !k || M.tiene(k); },
+    urgente: function (m, pr, fn) { var k = claveMod(m, pr); if (fn) TALLER.avisa[k] = fn; if (TALLER.pide === k || TALLER.cola.length && TALLER.cola[0].k === k) return; TALLER.cola = TALLER.cola.filter(function (x) { return x.k !== k; }); TALLER.cola.unshift({ k: k, m: m, pr: pr }); TALLER.sigue(); },
+    sigue: function () {
+      if (TALLER.pide || !TALLER.hilo) return; var x; do x = TALLER.cola.shift(); while (x && M.tiene(x.k)); if (!x) return; TALLER.pide = x.k;
+      TALLER.hilo.postMessage({ clave: x.k, nombre: x.m.nombre, color: new THREE.Color(SECTOR_COLOR[x.pr.sector] || '#575756').getHex(), giro: x.m.giro, q: { id: x.pr.id, pid: x.m.pid, dep: x.pr.deps[0] } });
+    },
+    abrir: function () {
+      if (ESTATICO || !M) return; if (!window.Worker || location.protocol === 'file:') { setTimeout(prepararModelos, 2500); return; }
+      try { TALLER.hilo = new Worker('js/taller.js'); } catch (e) { setTimeout(prepararModelos, 2500); return; }
+      TALLER.hilo.onerror = function (e) { if (e.preventDefault) e.preventDefault(); TALLER.hilo = null; TALLER.pide = null; Object.keys(TALLER.avisa).forEach(function (k) { TALLER.avisa[k](); }); TALLER.avisa = {}; prepararModelos(); pedir(); };
+      TALLER.hilo.onmessage = function (e) { var k = e.data.clave; if (e.data.at) M.recibir(e.data); TALLER.pide = null; TALLER.sigue(); if (TALLER.avisa[k]) { var f = TALLER.avisa[k]; delete TALLER.avisa[k]; f(); } pedir(); };
+      TALLER.cola = MK.filter(function (a) { return a.mod; }).map(function (a) { return { k: claveMod(a.mod, a.pr), m: a.mod, pr: a.pr }; }).filter(function (x) { return x.k; }); TALLER.sigue();
+    } };
+  // en los ratos libres tras abrir el mapa se preparan los modelos, para que al acercarse no se trabe
+  function prepararModelos() {
+    var l = MK.filter(function (a) { return a.mod; }), libre = window.requestIdleCallback || function (f) { setTimeout(f, 60); };
+    (function sigue() {   // si alguien está moviendo el mapa, espera
+      if (meta || punteros.size || performance.now() - ultimoToque < 700) { setTimeout(sigue, 400); return; }
+      var a = l.shift(); if (!a) return; modeloListo(a.mod, a.pr); libre(sigue, { timeout: 3000 });
+    })();
+  }
+  function armar(a) {
+    var m = a.mod, g = modeloListo(m, a.pr), u = g.userData, c = Math.cos(m.giro), s = Math.sin(m.giro);
+    m.cuerpo = new THREE.Mesh(g, matMod); m.cuerpo.userData.a = a; m.cuerpo.rotation.y = m.giro; m.grupo.add(m.cuerpo);
+    if (!m.mar) m.cuerpo.position.set(-(u.centro[0] * c + u.centro[1] * s), 0, u.centro[0] * s - u.centro[1] * c);
+    m.alto = g.boundingBox.max.y; m.radio = u.radio;
+    var aro = new THREE.Mesh(geoAro, new THREE.MeshBasicMaterial({ color: ESTADO_COLOR[a.pr.estado] || '#575756', transparent: true, opacity: 0.75, depthWrite: false, depthTest: false })); aro.renderOrder = 4;
+    aro.scale.setScalar(u.radio * 1.02); aro.position.y = 0.03; if (m.mar) { aro.position.x = u.centro[0] * c + u.centro[1] * s; aro.position.z = u.centro[1] * c - u.centro[0] * s; } m.grupo.add(aro);
+  }
+  // Varios proyectos en un mismo punto: el primero (o el elegido) ocupa el lugar exacto y, de cerca, los demás se abren tierra adentro
+  var PUNTO = {}, ABANICO = [0, 0.55, -0.55, 1.6, -1.6, 2.6];
+  MK.forEach(function (a) { (PUNTO[a.pid] = PUNTO[a.pid] || []).push(a); });
+  Object.keys(PUNTO).forEach(function (k) { var p = D.puntos[k]; PUNTO[k].adentro = (haciaMar(p.lon, p.lat) || 0) + Math.PI; });
+  function costaA(a, d, l, otro) {   // punto de la orilla a la distancia d (para los modelos de mar, que solo van sobre la costa)
+    var antes = null, cx = a.p.x, cz = a.p.z, mejor = null, lados = [];
+    for (var i = 0; i <= 64; i++) {
+      var t = l.adentro + i / 64 * Math.PI * 2, x = Math.cos(t) * d, z = -Math.sin(t) * d, k = celda(LON(cx + x), LAT(cz + z)), mar = k >= 0 && MASK[k] === 0;
+      if (antes !== null && mar !== antes) { lados.push({ x: x, z: z, i: i }); if (!mejor || i > 32 && mejor.i < 12) mejor = lados[lados.length - 1]; }
+      antes = mar;
+    }
+    return otro ? lados.filter(function (q) { return Math.abs(q.i - mejor.i) > 10; }).pop() || null : mejor;   // «otro»: el lado opuesto de la orilla
+  }
+  function repartir(s) {
+    var cerca = cam.dist < UMBRAL, todos = [];
+    Object.keys(PUNTO).forEach(function (k) {
+      var l = PUNTO[k], v = l.filter(function (a) { a.tapado = null; a.dx = a.dz = 0; return a.vis; }), n = 0, r0 = 0;
+      v.sort(function (a, b) { return (estado.sel === b.pr.id) - (estado.sel === a.pr.id); });
+      v.forEach(function (a) {
+        if (!cerca) return;
+        var m = a.mod, rad = m ? m.radio : 0.6;
+        if (m) todos.push(a);
+        if (!n++) { r0 = rad; return; }
+        var t = l.adentro + ABANICO[Math.min(n - 1, ABANICO.length - 1)], d = (r0 + rad) * 1.05 * s, q = m && m.mar ? costaA(a, d, l, n > 2) : null;
+        a.dx = q ? q.x : Math.cos(t) * d; a.dz = q ? q.z : -Math.sin(t) * d; if (m && m.mar && !q) a.tapado = v[0];
+      });
+    });
+    // de puntos vecinos: si dos maquetas se encimarían, se dibuja una y la otra queda en su grupo hasta acercarse
+    var puestas = [];
+    todos.sort(function (a, b) { return (estado.sel === b.pr.id) - (estado.sel === a.pr.id); }).forEach(function (a) {
+      if (a.tapado) return; var x = a.p.x + a.dx, z = a.p.z + a.dz;
+      puestas.some(function (b) { if (Math.hypot(b.p.x + b.dx - x, b.p.z + b.dz - z) < (a.mod.radio + b.mod.radio) * s * 0.72) { a.tapado = b; return true; } });
+      if (!a.tapado) puestas.push(a);
+    });
+  }
   function actualizarMaquetas(dt) {
     var s = Math.min(cam.dist, 110) * ESC_MOD, mov = false;   // a distancia no siguen creciendo
+    repartir(s); var armados = 0;
     MK.forEach(function (a) {
       var m = a.mod; if (!m) return;
-      m.meta = a.vis && (cam.dist < UMBRAL || estado.sel === a.pr.id) ? 1 : 0;
+      m.meta = a.vis && !a.tapado && (cam.dist < UMBRAL || estado.sel === a.pr.id) ? 1 : 0;
+      if (m.meta && !m.cuerpo && TALLER.hilo && !TALLER.listo(m, a.pr)) { TALLER.urgente(m, a.pr); return; }   // lo está armando el otro hilo
+      if (m.meta && !m.cuerpo) { if (armados && !ESTATICO) { mov = true; return; } armados++; armar(a); }   // uno por cuadro, para que no se trabe
       if (ESTATICO) m.k = m.meta; else if (m.k !== m.meta) { m.k += (m.meta - m.k) * Math.min(1, dt * 7); if (Math.abs(m.meta - m.k) < 0.01) m.k = m.meta; mov = true; }
       m.grupo.visible = m.k > 0.01;
       if (!m.grupo.visible) return;
       var e = 1 - Math.pow(1 - m.k, 3);
-      m.grupo.scale.setScalar(s * e * (estado.sel === a.pr.id ? 1.25 : 1));
-      m.dx = (m.lado || 0) * m.radio * 2.1 * s;
-      m.grupo.position.x = X(m.lon) + m.dx;
+      m.grupo.scale.setScalar(s * e * (estado.sel === a.pr.id ? 1.15 : 1));
+      var gx = X(m.lon) + (a.dx || 0), gz = Z(m.lat) + (a.dz || 0), lo = LON(gx), la = LAT(gz); m.grupo.position.x = gx; m.grupo.position.z = gz;
       // asentar sobre el punto más alto de la huella (en laderas no se hunde)
-      var rr = m.radio * s * e * 0.8 / KX, y = altura(m.lon + m.dx / KX, m.lat);
-      for (var q = 0; q < 8; q++) y = Math.max(y, altura(m.lon + m.dx / KX + Math.cos(q * 0.785) * rr, m.lat + Math.sin(q * 0.785) * rr));
+      var rr = m.radio * s * e * 0.8 / KX, y = altura(lo, la);
+      for (var q = 0; q < 8; q++) y = Math.max(y, altura(lo + Math.cos(q * 0.785) * rr, la + Math.sin(q * 0.785) * rr));
       m.grupo.position.y = m.mar ? Math.max(0.02, y * 0.5) : y;
     });
     return mov;
@@ -592,7 +719,7 @@
   // vehículos en las rutas del proyecto tocado: camiones (vial) y buques (marítima)
   // Movimiento sutil: velocidad constante en distancia (no según el largo de la ruta), separación irregular,
   // tamaño de pantalla acotado, colores sobrios, giro suavizado y aparición gradual en los extremos.
-  var VEH = [], geoCamion = M ? M.camion(0xFFFFFF) : null, geoBarco = M ? M.barco('cont') : null;
+  var VEH = [], geoCamion = M ? M.camion(0xFFFFFF) : null, geoBarco = M ? M.barco('cont') : null, geoRio = M ? M.barco('fluvial') : null, imRio = null;
   var geoTren = M && M.tren ? M.tren() : null, imTren = null;
   // Trenes: corren en los tramos ferroviarios que tocan la ruta del proyecto seleccionado.
   // Estaciones de referencia (solo para trazar el recorrido sobre la vía de OSM).
@@ -607,7 +734,7 @@
   var imCam = null, imBar = null, _mx = new THREE.Matrix4(), _qx = new THREE.Quaternion(), _px = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _sx = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
   var TONOS_CAMION = [0xE9EAEA, 0xD5D7D8, 0xB9BDC0, 0x9FA1A2, 0xC9D6DF, 0xE9EAEA, 0xD9CBB4, 0xC3261F];
   function azar(a, b) { var h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-  function quitarVehiculos() { [imCam, imBar, imTren].forEach(function (im) { if (im) { escena.remove(im); im.dispose(); } }); imCam = imBar = imTren = null; VEH = []; }
+  function quitarVehiculos() { [imCam, imBar, imRio, imTren].forEach(function (im) { if (im) { escena.remove(im); im.dispose(); } }); imCam = imBar = imRio = imTren = null; VEH = []; }
   function ponerVehiculos(rutas) {
     quitarVehiculos(); if (!M) return;
     var col = new THREE.Color();
@@ -644,13 +771,14 @@
           VEH.push({ P: P, L: L, largo: largo, mar: false, tren: true, d0: (v + 0.2 + azar(s, 1) * 0.6) / nt * largo, vel: 0.4 * (0.85 + azar(s, 2) * 0.3), dir: v % 2 ? -1 : 1, ang: null }); }
       });
     }
-    var cams = VEH.filter(function (v) { return !v.mar && !v.tren; }), trenes = VEH.filter(function (v) { return v.tren; }), nb = VEH.length - cams.length - trenes.length;
+    var cams = VEH.filter(function (v) { return !v.mar && !v.tren; }), trenes = VEH.filter(function (v) { return v.tren; }), nr = VEH.filter(function (v) { return v.rio; }).length, nb = VEH.length - cams.length - trenes.length - nr;
     if (trenes.length) { imTren = new THREE.InstancedMesh(geoTren, matVeh, trenes.length); imTren.frustumCulled = false; imTren.onBeforeRender = limpiarProfundidad; imTren.renderOrder = 12; escena.add(imTren); }
     if (cams.length) {
       imCam = new THREE.InstancedMesh(geoCamion, matVeh, cams.length); imCam.frustumCulled = false; imCam.onBeforeRender = limpiarProfundidad; imCam.renderOrder = 12; escena.add(imCam);
       cams.forEach(function (v, k) { imCam.setColorAt(k, col.setHex(v.tono)); }); imCam.instanceColor.needsUpdate = true;
     }
     if (nb) { imBar = new THREE.InstancedMesh(geoBarco, matVeh, nb); imBar.frustumCulled = false; imBar.onBeforeRender = limpiarProfundidad; imBar.renderOrder = 12; escena.add(imBar); }
+    if (nr) { imRio = new THREE.InstancedMesh(geoRio, matVeh, nr); imRio.frustumCulled = false; imRio.onBeforeRender = limpiarProfundidad; imRio.renderOrder = 12; escena.add(imRio); }
   }
   function enRuta(v, d, out) {
     var lo = 0, hi = v.L.length - 1;
@@ -661,7 +789,7 @@
   function suaveEscalon(a, b, x) { var k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); }
   function actualizarVehiculos(tt) {
     if (!VEH.length) return false;
-    var ic = 0, ib = 0, it = 0, base = Math.max(35, Math.min(200, cam.dist));   // tamaño en pantalla acotado
+    var ic = 0, ib = 0, ir2 = 0, it = 0, base = Math.max(35, Math.min(200, cam.dist)), aum = 2.1 - 0.8 * suaveEscalon(60, 300, cam.dist);   // tamaño en pantalla acotado; de cerca crecen para que se aprecie el modelo
     VEH.forEach(function (v) {
       var d = ESTATICO ? v.d0 : (((v.d0 + v.dir * v.vel * tt) % v.largo) + v.largo) % v.largo;
       enRuta(v, d, _px);
@@ -670,41 +798,70 @@
       var ang = Math.atan2(-(_pb.z - _pa.z), _pb.x - _pa.x) + (v.dir < 0 ? Math.PI : 0);
       if (v.ang === null || ESTATICO) v.ang = ang; else { var dA = Math.atan2(Math.sin(ang - v.ang), Math.cos(ang - v.ang)); v.ang += dA * 0.12; }
       // carril: los que van en sentidos opuestos no se superponen
-      var lat = v.tren ? 0 : (v.mar ? 0.5 : 0.12) * v.dir * base * 0.01;   // el tren va sobre su vía _px.x += Math.sin(v.ang) * lat; _px.z += Math.cos(v.ang) * lat;
+      var lat = v.tren ? 0 : (v.mar ? 0.6 : 0.2) * v.dir * base * 0.01;   // el tren va sobre su vía
+      _px.x += Math.sin(v.ang) * lat; _px.z += Math.cos(v.ang) * lat;
       if (v.mar) _px.y = (v.rio ? _px.y : 0.05) + Math.sin(tt * 1.3 + v.d0) * 0.015;
       // aparecen y desaparecen con suavidad en los extremos de la ruta
-      var e = base * (v.mar ? 0.0095 : 0.0105) * suaveEscalon(0, 1.5, d) * suaveEscalon(0, 1.5, v.largo - d);
+      var e = base * (v.mar ? 0.0095 : 0.0105) * (v.tren ? 1 + (aum - 1) * 0.6 : aum) * suaveEscalon(0, 1.5, d) * suaveEscalon(0, 1.5, v.largo - d);
       _qx.setFromAxisAngle(_up, v.ang); _sx.set(e, e, e); _mx.compose(_px, _qx, _sx);
-      if (v.tren) imTren.setMatrixAt(it++, _mx); else if (v.mar) imBar.setMatrixAt(ib++, _mx); else imCam.setMatrixAt(ic++, _mx);
+      if (v.tren) imTren.setMatrixAt(it++, _mx); else if (v.rio) imRio.setMatrixAt(ir2++, _mx); else if (v.mar) imBar.setMatrixAt(ib++, _mx); else imCam.setMatrixAt(ic++, _mx);
     });
-    if (imCam) imCam.instanceMatrix.needsUpdate = true; if (imBar) imBar.instanceMatrix.needsUpdate = true; if (imTren) imTren.instanceMatrix.needsUpdate = true;
+    if (imCam) imCam.instanceMatrix.needsUpdate = true; if (imBar) imBar.instanceMatrix.needsUpdate = true; if (imRio) imRio.instanceMatrix.needsUpdate = true; if (imTren) imTren.instanceMatrix.needsUpdate = true;
     return !ESTATICO;
   }
   // vista 3D de la maqueta en la ficha (también para proyectos sin ubicación)
   var VISTA = null;
   function vistaMaqueta(pr) {
-    var g = M && M.geo(pr.maqueta, new THREE.Color(SECTOR_COLOR[pr.sector] || '#575756').getHex());
+    var en = M && MK.filter(function (b) { return b.pr === pr && b.mod; })[0], gi = en ? en.mod.giro : 0, mm = en ? en.mod : { nombre: modeloDe(pr, D.puntos[pr.puntos[0]]), giro: 0, pid: pr.puntos[0] }, hueco = $('#ficha-cuerpo').querySelector('.maq3d');
+    if (M && hueco && TALLER.hilo && !TALLER.listo(mm, pr)) { hueco.classList.add('espera'); if (VISTA) { VISTA.activa = false; VISTA.pr = pr; } TALLER.urgente(mm, pr, function () { if (estado.sel === pr.id) vistaMaqueta(pr); }); return; }
+    if (hueco) hueco.classList.remove('espera');
+    var g = M && modeloListo(mm, pr);   // el mismo modelo del mapa, sin armarlo dos veces
     var caja = $('#ficha-cuerpo').querySelector('.maq3d'); if (!g || !caja) { if (VISTA) VISTA.activa = false; return; }
     if (!VISTA) {
       var cv = document.createElement('canvas');
       var rr = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: ESTATICO });
       rr.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       var es = new THREE.Scene(); es.add(new THREE.HemisphereLight(0xFFFFFF, 0xB9B2A4, 2.1));
-      var dl = new THREE.DirectionalLight(0xFFFFFF, 2.2); dl.position.set(-4, 8, -3); es.add(dl);
+      var dl = new THREE.DirectionalLight(0xFFFFFF, 2.2); dl.position.set(-60, 120, -40); es.add(dl);
       var piso = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xEDEBE6 })); es.add(piso);
-      VISTA = { cv: cv, r: rr, es: es, piso: piso, cam: new THREE.PerspectiveCamera(30, 2, 0.1, 200), malla: new THREE.Mesh(g, matMod), t0: performance.now() };
-      es.add(VISTA.malla);
+      VISTA = { cv: cv, r: rr, es: es, piso: piso, cam: new THREE.PerspectiveCamera(30, 2, 0.1, 200), malla: new THREE.Mesh(g, matMod), az: 0.8, el: 0.55, zm: 1, toco: -1e9, visor: false };
+      es.add(VISTA.malla); manejarVista(cv);
     }
-    caja.insertBefore(VISTA.cv, caja.firstChild);
-    VISTA.malla.geometry = g; VISTA.radio = g.boundingSphere.radius; VISTA.alto = g.boundingBox.max.y;
-    VISTA.piso.scale.setScalar(VISTA.radio * 1.15); VISTA.activa = true; VISTA.t0 = performance.now(); VISTA.tam = 0;
+    if (!VISTA.visor) caja.insertBefore(VISTA.cv, caja.firstChild);
+    VISTA.malla.geometry = g; VISTA.radio = g.userData.radio; var cg = Math.cos(gi), sg = Math.sin(gi), uc = g.userData.centro; VISTA.malla.rotation.y = gi; VISTA.malla.position.set(-(uc[0] * cg + uc[1] * sg), 0, uc[0] * sg - uc[1] * cg); VISTA.alto = g.boundingBox.max.y;
+    VISTA.piso.scale.setScalar(VISTA.radio * 1.12); VISTA.piso.position.y = g.userData.mar ? -0.02 : -0.13; VISTA.piso.material.color.setHex(g.userData.mar ? 0xBFDCE8 : 0xEDEBE6); VISTA.activa = true; VISTA.az = 0.9; VISTA.el = 0.55; VISTA.zm = 1; VISTA.toco = -1e9; VISTA.tam = 0; VISTA.pr = pr;
   }
+  // El modelo se gira con el dedo o el ratón; con dos dedos se acerca. Sigue girando solo 4 s después de soltarlo
+  function manejarVista(cv) {
+    var P = new Map(), d0 = 0, mov = 0;
+    function dist() { var p = Array.from(P.values()); return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1; }
+    cv.addEventListener('pointerdown', function (e) { try { cv.setPointerCapture(e.pointerId); } catch (x) { /* el dedo ya se levantó */ } P.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (P.size === 1) mov = 0; if (P.size === 2) d0 = dist(); });
+    cv.addEventListener('pointermove', function (e) {
+      var p = P.get(e.pointerId); if (!p) return; var dx = e.clientX - p.x, dy = e.clientY - p.y; mov += Math.abs(dx) + Math.abs(dy); p.x = e.clientX; p.y = e.clientY; VISTA.toco = performance.now();
+      if (P.size === 2) { var d = dist(); VISTA.zm = Math.max(0.45, Math.min(1.5, VISTA.zm * d0 / d)); d0 = d; mov = 99; return; }
+      VISTA.az += dx * 0.009; if (VISTA.visor || e.pointerType === 'mouse') VISTA.el = Math.max(0.12, Math.min(1.35, VISTA.el + dy * 0.006));
+    });
+    function fin(e) { if (!P.delete(e.pointerId)) return; if (e.type === 'pointerup' && !P.size && mov < 14 && !VISTA.visor) abrirVisor(); }
+    cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('wheel', function (e) { if (!VISTA.visor) return; e.preventDefault(); VISTA.zm = Math.max(0.45, Math.min(1.5, VISTA.zm * Math.pow(1.0012, e.deltaY))); VISTA.toco = performance.now(); }, { passive: false });
+  }
+  // Modelo en grande, para presentarlo: con el nombre, el estado y el monto, y paso al proyecto anterior o siguiente del capítulo
+  function listaVisor() { var l = proyectosCapa(CAPAS[estado.capa].id).filter(function (p) { return M.nombres.indexOf(p.maqueta) >= 0; }); return VISTA && l.indexOf(VISTA.pr) >= 0 ? l : D.proyectos.filter(proyEnEje); }
+  function llenarVisor() {
+    var pr = VISTA.pr, l = listaVisor(), i = l.indexOf(pr), est = $('#ficha-cuerpo .estado');
+    $('#visor-tit').textContent = pr.nombre; $('#visor-est').innerHTML = est ? est.innerHTML : ''; $('#visor-monto').textContent = pr.monto != null ? dinero(pr.monto, pr.moneda) : ''; $('#visor-paso').textContent = i >= 0 ? (i + 1) + ' de ' + l.length : '';
+    $('#visor-ant').disabled = $('#visor-sig').disabled = l.length < 2; $('#visor-txt').textContent = pr.desc || '';
+  }
+  function abrirVisor() { var v = $('#visor'); VISTA.visor = true; VISTA.antes = document.activeElement; v.hidden = false; $('#visor-lienzo').appendChild(VISTA.cv); VISTA.tam = 0; llenarVisor(); $('#visor-x').focus({ preventScroll: true }); }
+  function cerrarVisor() { if (!VISTA || !VISTA.visor) return; VISTA.visor = false; VISTA.zm = 1; VISTA.tam = 0; $('#visor').hidden = true; var c = $('#ficha-cuerpo .maq3d'); if (c) c.insertBefore(VISTA.cv, c.firstChild); if (VISTA.antes && VISTA.antes.focus) VISTA.antes.focus({ preventScroll: true }); pedir(); }
+  function pasarVisor(d) { var l = listaVisor(), i = l.indexOf(VISTA.pr); if (l.length < 2) return; seleccionar(l[(i + d + l.length) % l.length].id); llenarVisor(); }
   function pintarVista(ahora) {
-    if (!VISTA || !VISTA.activa || ficha.hidden || ficha.classList.contains('min')) return false;
+    if (!VISTA || !VISTA.activa || !VISTA.visor && (ficha.hidden || ficha.classList.contains('min'))) return false;
     var w = VISTA.cv.clientWidth, h = VISTA.cv.clientHeight; if (!w || !h) return false;
-    if (VISTA.tam !== w * 10000 + h) { VISTA.r.setSize(w, h, false); VISTA.cam.aspect = w / h; VISTA.cam.updateProjectionMatrix(); VISTA.tam = w * 10000 + h; }
-    var a = ESTATICO ? 0.8 : 0.8 + (ahora - VISTA.t0) / 9000, d = VISTA.radio * 2.9;
-    VISTA.cam.position.set(Math.cos(a) * d, d * 0.62, Math.sin(a) * d); VISTA.cam.lookAt(0, VISTA.alto * 0.25, 0);
+    if (VISTA.tam !== w * 10000 + h) { VISTA.r.setPixelRatio(VISTA.visor ? (piso < NIT ? 0.8 : NIT) : Math.min(window.devicePixelRatio || 1, 1.5)); VISTA.r.setSize(w, h, false); VISTA.cam.aspect = w / h; VISTA.cam.updateProjectionMatrix(); VISTA.tam = w * 10000 + h; }
+    if (!ESTATICO && ahora - VISTA.toco > 4000) VISTA.az -= Math.min(100, ahora - (VISTA.ant || ahora)) / 9000; VISTA.ant = ahora;
+    var a = VISTA.az, d = VISTA.radio * 3.24 * VISTA.zm * Math.max(1, 1.5 / VISTA.cam.aspect), ce = Math.cos(VISTA.el) * d;
+    VISTA.cam.position.set(Math.sin(a) * ce, Math.sin(VISTA.el) * d, Math.cos(a) * ce); VISTA.cam.lookAt(0, VISTA.alto * 0.25, 0);
     VISTA.r.render(VISTA.es, VISTA.cam);
     return !ESTATICO;
   }
@@ -712,6 +869,7 @@
   var tipEl = $('#tip');
   function tip(el, t, s) {
     if (!el) { tipEl.hidden = true; return; }
+    if (puntero && puntero !== 'mouse' && !largo && capaDom.contains(el)) return;   // al tocar un ícono se abre su ficha; el nombre sale al mantenerlo
     var r = el.getBoundingClientRect(); tipEl.innerHTML = esc(t) + (s ? '<small>' + esc(s) + '</small>' : ''); tipEl.hidden = false;
     var w = tipEl.offsetWidth; tipEl.style.transform = 'translate(' + Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px,' + (r.top - tipEl.offsetHeight - 8) + 'px)';
   }
@@ -724,7 +882,8 @@
   function pedir() { necesita = true; }
   function ir(obj, ms) {
     if (ESTATICO || ms === 0) { Object.assign(cam, obj); meta = null; pedir(); return; }
-    meta = { de: Object.assign({}, cam), a: Object.assign({}, cam, obj), t0: performance.now(), ms: ms || 1100 };
+    var a = Object.assign({}, cam, obj); a.dist = Math.min(a.dist, distMax());
+    meta = { de: Object.assign({}, cam), a: a, t0: 0, ms: ms || 1100 };   // el tiempo corre desde el primer cuadro: si la página estaba ocupada, no se pierde el inicio del movimiento
   }
   function calcularEncuadre(lista, maxDist, holgura, sinInclinacion) {
     var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -737,7 +896,7 @@
   function encuadrar(lista, maxDist) { if (lista.length) ir(calcularEncuadre(lista, maxDist)); }
   function vistaGeneral() {   // todo el Perú con mar (inicio y botón Inicio)
     if (qs.get('vista')) return GENERAL;
-    var v = calcularEncuadre([[-82.6, -0.2], [-68.6, -18.6]], 720, 1.0, true);
+    var v = calcularEncuadre(PERU, 720, 1.0, true);
     v.tilt = 0.42; v.az = 0; return v;
   }
   function vistaEje() {       // zona del eje elegido en el selector (o todo el Perú)
@@ -759,14 +918,22 @@
     var a = izq.right + 16, b = der.hidden ? 0 : (innerWidth - der.getBoundingClientRect().left + 16);
     despMeta = (a - b) / 2; if (ESTATICO) desp = despMeta; pedir();
   }
+  // De cerca la cámara mira a la altura del terreno, no al nivel del mar: así se puede acercar también en la sierra
+  var miraY = 0;
+  function alturaMira() {
+    var k = Math.max(0, Math.min(1, (70 - cam.dist) / 45)); if (!k) return 0; var s = 0, r = cam.dist * 0.12;
+    for (var q = 0; q < 9; q++) s += altura(LON(cam.x + (q % 3 - 1) * r), LAT(cam.z + (Math.floor(q / 3) - 1) * r)); return s / 9 * k;
+  }
+  function seguirAltura(dt) { var y = alturaMira(), d = y - miraY; if (Math.abs(d) < 0.004) { miraY = y; return false; } miraY += ESTATICO ? d : d * Math.min(1, dt * 7); return true; }
   function ajustarCamara() {
     var w = lienzo.clientWidth, h = lienzo.clientHeight;
     camara.aspect = w / h; camara.setViewOffset(w, h, -desp, 0, w, h); camara.updateProjectionMatrix();
     var st = Math.sin(cam.tilt), ct = Math.cos(cam.tilt);
-    camara.position.set(cam.x + st * Math.sin(cam.az) * cam.dist, ct * cam.dist, cam.z + st * Math.cos(cam.az) * cam.dist);
-    camara.up.set(0, 1, 0); camara.lookAt(cam.x, 0, cam.z);
+    var px = cam.x + st * Math.sin(cam.az) * cam.dist, pz = cam.z + st * Math.cos(cam.az) * cam.dist, py = miraY + ct * cam.dist;
+    if (cam.dist < 60) py = Math.max(py, altura(LON(px), LAT(pz)) + 1.2);   // de cerca, la cámara no entra en un cerro
+    camara.position.set(px, py, pz); plano.constant = -miraY; camara.up.set(0, 1, 0); camara.lookAt(cam.x, miraY, cam.z);
   }
-  function tamano() { render.setSize(lienzo.clientWidth, lienzo.clientHeight, false); actualizarDesplazamiento(); pedir(); }
+  function tamano() { render.setSize(lienzo.clientWidth, lienzo.clientHeight, false); ROT.tamano(lienzo.clientWidth, lienzo.clientHeight); actualizarDesplazamiento(); pedir(); }
   window.addEventListener('resize', tamano);
 
   var ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -776,53 +943,134 @@
   }
   function tocarTerreno(cx, cy) {
     var r = lienzo.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
-    ajustarCamara(); ray.setFromCamera(ndc, camara); var h = ray.intersectObject(window.__terreno)[0]; return h ? h.point : null;
+    ajustarCamara(); ray.setFromCamera(ndc, camara); var o = ray.ray.origin, d = ray.ray.direction, y = 0, p = null;
+    if (d.y > -0.02) return null;
+    for (var q = 0; q < 8; q++) { var k = (y - o.y) / d.y; p = o.clone().addScaledVector(d, k); y = (y + altura(LON(p.x), LAT(p.z))) / 2; }   // baja por el rayo hasta la altura del relieve
+    return p;
+
   }
+  // Límites de la vista: alejar llega hasta ver todo el Perú con un margen; el centro no sale del país, y cuanto más lejos, menos se corre.
+  // Pasado el límite la vista se resiste y, al soltar, vuelve sola.
+  var DIST_MIN = 6, MARGEN = 1.08, ESTIRA = 0.14, PERU = [[-82.6, -0.2], [-68.6, -18.6]], volverT = null;
+  function distMax() { return calcularEncuadre(PERU, 720, MARGEN, true).dist; }
+  function limites(dist) {
+    var a = X(PERU[0][0] + 1.2), b = X(PERU[1][0]), c = Z(PERU[0][1]), d = Z(PERU[1][1]), dm = distMax(), t = Math.max(0, Math.min(1, (dm - dist) / (dm * 0.6))), baja = dist * (movil() ? 0.4 * Math.tan(camara.fov * Math.PI / 360) : 0.04);
+    var mx = (X(PERU[0][0]) + b) / 2, mz = (c + d) / 2 + baja, hx = (b - a) / 2 * t + dist * 0.02, hz = (d - c) / 2 * t + dist * 0.02;
+    return { x0: mx - hx, x1: mx + hx, z0: mz - hz, z1: mz + hz, dm: dm };
+  }
+  function resistir(v, d, a, b, tope) {   // mueve v en d; fuera de [a, b] avanza cada vez menos, hasta «tope»
+    var n = v + d, f = n > b && d > 0 ? n - b : n < a && d < 0 ? a - n : 0; if (!f || ESTATICO) return ESTATICO ? Math.max(a, Math.min(b, n)) : n;
+    var antes = d > 0 ? Math.max(0, v - b) : Math.max(0, a - v), libre = Math.abs(d) - (f - antes), k = Math.max(0, 1 - antes / tope);
+    return v + (d > 0 ? 1 : -1) * (Math.max(0, libre) + Math.min(f - antes, tope - Math.min(tope, antes)) * k * k * 0.55);
+  }
+  function volver() {   // al soltar: regreso suave al límite
+    if (meta || punteros.size) return;
+    var dm = distMax(), dist = Math.max(DIST_MIN, Math.min(dm, cam.dist)), l = limites(dist), o = { x: Math.max(l.x0, Math.min(l.x1, cam.x)), z: Math.max(l.z0, Math.min(l.z1, cam.z)), dist: dist };
+    if (Math.abs(o.x - cam.x) + Math.abs(o.z - cam.z) + Math.abs(dist - cam.dist) > 0.05) ir(o, 420);
+  }
+  function volverLuego() { clearTimeout(volverT); volverT = setTimeout(volver, 160); }
+  function mover(dx, dz) { var l = limites(cam.dist), tope = cam.dist * 0.07; cam.x = resistir(cam.x, dx, l.x0, l.x1, tope); cam.z = resistir(cam.z, dz, l.z0, l.z1, tope); }
   function zoom(f, cx, cy) {
-    var p = (cx != null) ? suelo(cx, cy) : null, nd = Math.max(14, Math.min(720, cam.dist * f)), k = 1 - nd / cam.dist;
-    if (p) { cam.x += (p.x - cam.x) * k; cam.z += (p.z - cam.z) * k; }
-    cam.dist = nd; meta = null; pedir();
+    var p = (cx != null) ? suelo(cx, cy) : null, dm = distMax(), lg = Math.log, nd = Math.exp(resistir(lg(cam.dist), lg(f), lg(DIST_MIN), lg(dm), ESTIRA)), k = 1 - nd / cam.dist;
+    if (p) { if (k > 0) { cam.x += (p.x - cam.x) * k; cam.z += (p.z - cam.z) * k; } else mover((p.x - cam.x) * k, (p.z - cam.z) * k); }
+    cam.dist = nd; meta = null; limitar(); pedir(); volverLuego();
   }
-  function limitar() {
-    cam.x = Math.max(X(R.lon0), Math.min(X(R.lon1), cam.x)); cam.z = Math.max(Z(R.lat1), Math.min(Z(R.lat0), cam.z));
-    cam.tilt = Math.max(0, Math.min(1.1, cam.tilt));
+  function limitar() {   // de lejos se inclina menos: así no aparece el horizonte
+    cam.tilt = Math.max(0, Math.min(1.1 - 0.4 * Math.max(0, Math.min(1, (cam.dist - 120) / 300)), cam.tilt));
   }
-  var arr = null, punteros = new Map();
-  lienzo.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  lienzo.addEventListener('pointerdown', function (e) {
-    lienzo.setPointerCapture(e.pointerId); punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    arr = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, btn: e.button, mov: 0 }; meta = null; detenerRecorrido();
-  });
-  lienzo.addEventListener('pointermove', function (e) {
+  // ---- Gestos: un dedo mueve; dos dedos acercan, giran, inclinan y mueven; doble toque acerca; toque con dos dedos aleja; mantener muestra el nombre
+  var arr = null, punteros = new Map(), gesto = null, inercia = null, toque = null, finArrastre = -1e9, largoT = null;
+  function desplazar(dx, dy) {   // dx, dy en píxeles de pantalla
+    var k = cam.dist * 2 * Math.tan(camara.fov * Math.PI / 360) / lienzo.clientHeight, ca = Math.cos(cam.az), sa = Math.sin(cam.az), v = Math.max(0.35, Math.cos(cam.tilt));
+    mover(-(dx * ca + dy * sa / v) * k, -(-dx * sa + dy * ca / v) * k);
+  }
+  function girar(da, cx, cy) {   // gira la vista alrededor del punto del suelo que está bajo los dedos
+    var p = suelo(cx, cy); cam.az += da; if (!p) return;
+    var x = cam.x - p.x, z = cam.z - p.z, c = Math.cos(da), s = Math.sin(da); cam.x = p.x + x * c + z * s; cam.z = p.z - x * s + z * c;
+  }
+  function acercarA(f, cx, cy) {   // acercar o alejar con animación, sin perder de vista el punto tocado
+    var p = cx != null ? suelo(cx, cy) : null, d = Math.max(DIST_MIN, Math.min(distMax(), cam.dist * f)), k = 1 - d / cam.dist, l = limites(d), x = p ? cam.x + (p.x - cam.x) * k : cam.x, z = p ? cam.z + (p.z - cam.z) * k : cam.z;
+    detenerRecorrido(); inercia = null; ir({ dist: d, x: Math.max(l.x0, Math.min(l.x1, x)), z: Math.max(l.z0, Math.min(l.z1, z)) }, 380);
+  }
+  function dosDedos() { var p = Array.from(punteros.values()), a = p[0], b = p[1]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(b.x - a.x, b.y - a.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x) }; }
+  function abajo(e) {
+    if (e.currentTarget === lienzo) try { lienzo.setPointerCapture(e.pointerId); } catch (x) { /* el dedo ya se levantó */ }
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY, en: e.currentTarget });
+    var tac = e.pointerType !== 'mouse'; meta = null; inercia = null; detenerRecorrido();
+    if (punteros.size === 1) arr = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, btn: e.button, mov: 0, t0: performance.now(), tac: tac, v: [], n: 1 };
+    else if (arr) { arr.n = Math.max(arr.n, punteros.size); clearTimeout(largoT); if (punteros.size === 2) gesto = { ini: dosDedos(), modo: null, gira: false }; }
+  }
+  function mueve(e) {
     if (!arr || !punteros.has(e.pointerId)) return;
-    var prev = punteros.get(e.pointerId); punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (punteros.size === 2) {
-      var ps = Array.from(punteros.values()), otro = ps[0] === punteros.get(e.pointerId) ? ps[1] : ps[0];
-      var d0 = Math.hypot(prev.x - otro.x, prev.y - otro.y), d1 = Math.hypot(e.clientX - otro.x, e.clientY - otro.y);
-      if (d0 > 0 && d1 > 0) zoom(d0 / d1, (e.clientX + otro.x) / 2, (e.clientY + otro.y) / 2);
-      var a0 = Math.atan2(prev.y - otro.y, prev.x - otro.x), a1 = Math.atan2(e.clientY - otro.y, e.clientX - otro.x);
-      cam.az -= (a1 - a0); cam.tilt -= (e.clientY - prev.y) * 0.002; limitar(); arr.mov = 99; pedir(); return;
+    var yo = punteros.get(e.pointerId), antes = punteros.size === 2 ? dosDedos() : null; yo.x = e.clientX; yo.y = e.clientY;
+    if (antes) {
+      if (!gesto) gesto = { ini: antes, modo: null, gira: false };
+      var g = dosDedos(), i = gesto.ini, da = Math.atan2(Math.sin(g.a - i.a), Math.cos(g.a - i.a)), dd = Math.abs(g.d - i.d), cx = g.x - i.x, cy = g.y - i.y;
+      if (!gesto.modo) {   // dos dedos lado a lado que suben o bajan juntos: inclinar; cualquier otro movimiento: acercar, girar y mover
+        if (Math.abs(cy) > 14 && dd < 12 && Math.abs(da) < 0.12 && Math.abs(Math.sin(i.a)) < 0.6 && Math.abs(cy) > 1.5 * Math.abs(cx)) gesto.modo = 'inclinar';
+        else if (dd > 12 || Math.abs(da) > 0.14 || Math.abs(cx) > 14 || Math.abs(cy) > 26) gesto.modo = 'libre'; else return;
+        arr.mov = 99; soltarMarca(); gesto.a = g.a; return;
+      }
+      arr.mov = 99;
+      if (gesto.modo === 'inclinar') cam.tilt -= (g.y - antes.y) * 0.004;
+      else {
+        zoom(antes.d / g.d, g.x, g.y); desplazar(g.x - antes.x, g.y - antes.y);
+        if (!gesto.gira && Math.abs(da) > 0.2) gesto.gira = true;   // un giro pequeño sin querer no mueve el norte
+        if (gesto.gira) girar(Math.atan2(Math.sin(g.a - antes.a), Math.cos(g.a - antes.a)), g.x, g.y);
+      }
+      limitar(); pedir(); return;
     }
-    var dx = e.clientX - arr.x, dy = e.clientY - arr.y; arr.x = e.clientX; arr.y = e.clientY; arr.mov += Math.abs(dx) + Math.abs(dy);
+    if (punteros.size > 2) return;
+    var dx = e.clientX - arr.x, dy = e.clientY - arr.y, lejos = Math.hypot(e.clientX - arr.x0, e.clientY - arr.y0); arr.x = e.clientX; arr.y = e.clientY;
+    if (arr.mov < 99) { if (lejos <= (arr.tac ? 14 : 5)) return; arr.mov = 99; soltarMarca(); }   // un dedo nunca queda del todo quieto: hasta 14 px sigue siendo un toque
     if (arr.btn === 2 || e.shiftKey) { cam.az -= dx * 0.005; cam.tilt -= dy * 0.004; }
-    else {
-      var k = cam.dist * 2 * Math.tan(camara.fov * Math.PI / 360) / lienzo.clientHeight;
-      var ca = Math.cos(cam.az), sa = Math.sin(cam.az);
-      cam.x -= (dx * ca + dy * sa / Math.max(0.35, Math.cos(cam.tilt))) * k;
-      cam.z -= (-dx * sa + dy * ca / Math.max(0.35, Math.cos(cam.tilt))) * k;
-    }
+    else { desplazar(dx, dy); arr.v.push([performance.now(), dx, dy]); if (arr.v.length > 8) arr.v.shift(); }
     limitar(); pedir();
+  }
+  function soltarMarca() { clearTimeout(largoT); punteros.forEach(function (p, id) { if (p.en !== lienzo) { p.en = lienzo; try { lienzo.setPointerCapture(id); } catch (x) { /* el dedo ya se levantó */ } } }); }   // el arrastre que empezó sobre un ícono pasa al mapa
+  function arriba(e) {
+    var yo = punteros.get(e.pointerId); if (!yo) return; punteros.delete(e.pointerId); clearTimeout(largoT);
+    var a = arr, ahora = performance.now(); if (punteros.size === 1 && a) { var q = punteros.values().next().value; a.x = q.x; a.y = q.y; a.v = []; gesto = null; a.mov = a.mov || 1; return; }
+    if (punteros.size) return; arr = null; gesto = null; if (!a) return;
+    if (a.mov >= 99) finArrastre = ahora;
+    if (e.type === 'pointercancel') { volver(); return; }
+    if (a.mov < 99 && a.n === 2 && ahora - a.t0 < 450) { finArrastre = ahora; acercarA(1.7, a.x0, a.y0); return; }
+    if (a.mov < 99 && a.n === 1 && yo.en === lienzo && e.button === 0) {
+      if (!a.tac) { clicMapa(e.clientX, e.clientY); return; }
+      if (toque && ahora - toque.t < 330 && Math.hypot(toque.x - e.clientX, toque.y - e.clientY) < 45) { clearTimeout(toque.id); toque = null; acercarA(0.5, e.clientX, e.clientY); return; }
+      var x = e.clientX, y = e.clientY; toque = { t: ahora, x: x, y: y, id: setTimeout(function () { toque = null; clicMapa(x, y); }, 240) }; return;   // espera breve por si es un doble toque
+    }
+    if (a.tac && a.n === 1 && !ESTATICO) {   // impulso: el mapa sigue un poco después de soltarlo
+      var v = a.v.filter(function (s) { return ahora - s[0] < 90; }), T = v.length > 1 ? Math.max(16, ahora - v[0][0]) : 0;
+      if (T) { var vx = v.reduce(function (n, s) { return n + s[1]; }, 0) / T, vy = v.reduce(function (n, s) { return n + s[2]; }, 0) / T, m = Math.hypot(vx, vy); if (m > 0.25) { var c = Math.min(1, 3 / m); inercia = { x: vx * c, y: vy * c }; pedir(); return; } }
+    }
+    volver();
+  }
+  function pasoInercia(dt) {
+    if (!inercia) return false; desplazar(inercia.x * dt * 1000, inercia.y * dt * 1000); var f = Math.exp(-dt * 4.2); inercia.x *= f; inercia.y *= f;
+    if (Math.hypot(inercia.x, inercia.y) < 0.03) { inercia = null; volver(); } return true;
+  }
+  lienzo.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('contextmenu', function (e) { if (puntero && puntero !== 'mouse') e.preventDefault(); });
+  [lienzo, capaDom].forEach(function (z) { z.addEventListener('pointerdown', abajo); z.addEventListener('pointermove', mueve); z.addEventListener('pointerup', arriba); z.addEventListener('pointercancel', arriba); });
+  // mantener el dedo sobre un ícono o rótulo muestra su nombre; al soltar no lo abre
+  capaDom.addEventListener('pointerdown', function (e) {
+    largo = false; clearTimeout(largoT); var el = e.target.closest('.mk,.aco,.rot'); if (!el || e.pointerType === 'mouse' || punteros.size > 1) return;
+    largoT = setTimeout(function () { largo = true; el.dispatchEvent(new MouseEvent('mouseenter')); setTimeout(function () { tip(null); }, 2600); }, 420);
   });
-  lienzo.addEventListener('pointerup', function (e) {
-    punteros.delete(e.pointerId);
-    if (arr && arr.mov < 6 && e.button === 0 && punteros.size === 0) clicMapa(e.clientX, e.clientY);
-    if (punteros.size === 0) arr = null;
-  });
-  lienzo.addEventListener('wheel', function (e) { e.preventDefault(); detenerRecorrido(); zoom(Math.pow(1.0015, e.deltaY), e.clientX, e.clientY); }, { passive: false });
-  lienzo.addEventListener('dblclick', function (e) { zoom(0.55, e.clientX, e.clientY); });
+  capaDom.addEventListener('click', function (e) { if (largo || performance.now() - finArrastre < 350) { e.stopPropagation(); e.preventDefault(); largo = false; } }, true);
+  // onda en el punto tocado: quien mira la presentación ve dónde se tocó
+  window.addEventListener('pointerdown', function (e) {
+    puntero = e.pointerType; ultimoToque = performance.now(); if (puntero === 'mouse') return;
+    if (!TACTIL) window.addEventListener('pointerup', function () { setTimeout(function () { modoTactil(); tamano(); }, 60); }, { once: true });
+    if (ESTATICO) return; var o = document.createElement('i'); o.className = 'onda'; o.style.left = e.clientX + 'px'; o.style.top = e.clientY + 'px'; document.body.appendChild(o); setTimeout(function () { o.remove(); }, 520);
+  }, true);
+  ['pointermove', 'keydown', 'wheel'].forEach(function (n) { window.addEventListener(n, function () { ultimoToque = performance.now(); }, { capture: true, passive: true }); });
+  lienzo.addEventListener('wheel', function (e) { e.preventDefault(); inercia = null; detenerRecorrido(); zoom(Math.pow(1.0015, e.deltaY), e.clientX, e.clientY); }, { passive: false });
+  lienzo.addEventListener('dblclick', function (e) { if (puntero === 'mouse') acercarA(0.55, e.clientX, e.clientY); });
   var _vp = new THREE.Vector3();
   function lineaCercana(cx, cy) {   // la ruta E2 o el corredor visible más cercano al clic (menos de 12 px)
-    var rc = lienzo.getBoundingClientRect(), md = 12, mejor = null;
+    var rc = lienzo.getBoundingClientRect(), md = puntero && puntero !== 'mouse' ? 26 : 12, mejor = null;
     function pant(q) { _vp.copy(pos(q[0], q[1], 0.09)).project(camara); return [(_vp.x + 1) / 2 * rc.width + rc.left, (1 - _vp.y) / 2 * rc.height + rc.top, _vp.z]; }
     function prueba(tipo, id, ramas) {
       ramas.forEach(function (pts) {
@@ -843,13 +1091,19 @@
     Object.keys(RUTAS_EJE).forEach(function (e) { RUTAS_EJE[e].forEach(function (r) { var c = CINTAS['eje:' + r]; if (c && c.mesh.visible) prueba('eje', e, trazar(r)); }); });
     return mejor;
   }
+  function tocarMarca(a) { if (a.junto && a.junto.length) abrirGrupo(a, true); else seleccionar(a.pr.id); }
+  function marcaCercana(cx, cy) {   // un toque que cae cerca de un ícono cuenta como si fuera sobre él
+    var md = puntero && puntero !== 'mouse' ? 34 : 18, mejor = null;
+    MK.forEach(function (a) { if (!a.vis || a.dentro || a.el.classList.contains('oculto')) return; var r = a.el.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy); if (d < md) { md = d; mejor = a; } }); return mejor;
+  }
   function clicMapa(cx, cy) {
+    var mc = marcaCercana(cx, cy); if (mc) { tocarMarca(mc); return; }
     var cuerpos = MK.filter(function (a) { return a.mod && a.mod.grupo.visible; }).map(function (a) { return a.mod.cuerpo; });
-    if (cuerpos.length) { tocarTerreno(cx, cy); var hm = ray.intersectObjects(cuerpos, false)[0]; if (hm) { seleccionar(hm.object.userData.pr); return; } }   // tocarTerreno deja el rayo listo
+    if (cuerpos.length) { tocarTerreno(cx, cy); var hm = ray.intersectObjects(cuerpos, false)[0]; if (hm) { tocarMarca(hm.object.userData.a); return; } }   // tocarTerreno deja el rayo listo
     var ln = lineaCercana(cx, cy); if (ln) { if (ln.tipo === 'e2') abrirRutaE2(ln.id); else if (ln.tipo === 'eje') abrirEje(ln.id); else abrirCorredor(ln.id); return; }
     var p = tocarTerreno(cx, cy); if (!p) { limpiar(); return; }
     var k = celda(LON(p.x), LAT(p.z)), m = k >= 0 ? MASK[k] : 0;
-    if (m >= 1 && m <= COD.length) abrirDep(COD[m - 1]); else if (m === 200 || m === 201) abrirDep('Puno'); else limpiar();
+    if (m >= 1 && m <= COD.length) abrirDep(COD[m - 1], cam.dist < 80); else if (m === 200 || m === 201) abrirDep('Puno', cam.dist < 80); else limpiar();
   }
 
   // ---------------------------------------------------------------- Panel de capas
@@ -862,10 +1116,7 @@
     return hay.map(function (e, i) { return seccion('Cifras clave · ' + esc(NOM_EJE[e]), cifrasHTML(cap + ':' + e), i === 0); }).join('');
   }
   function seccion(titulo, cuerpo, abierta) { return '<details class="sec"' + (abierta ? ' open' : '') + '><summary>' + titulo + ico('chev') + '</summary><div class="sec-cuerpo">' + cuerpo + '</div></details>'; }
-  var PROY_PSECO = null;
-  function tocaJuliaca(p) { return p.id === 'p_pseco' || p.puntos.indexOf('c_juliaca') >= 0 || p.rutas.some(function (r) { return D.rutas[r].ramas.some(function (sq) { return sq.indexOf('c_juliaca') >= 0; }); }); }
   function proyectosCapa(id) {   // proyectos que muestra un capítulo; si el capítulo no tiene propios, todos
-    if (id === 'pseco') return PROY_PSECO || (PROY_PSECO = D.proyectos.filter(tocaJuliaca));
     var l = D.proyectos.filter(function (p) { return p.capas.indexOf(id) >= 0; });
     return (l.length ? l : D.proyectos).filter(proyEnEje);
   }
@@ -988,16 +1239,39 @@
       '<p class="nota">Departamentos con al menos una cifra: ' + MAPA.departamentos.filter(function (d) { return d.tiene_datos === 'Sí'; }).length + ' de ' + MAPA.departamentos.length + '. Base generada el ' + esc(B.generado) + '.</p>';
   }
 
+  // Barra de capítulos: cada tramo es un botón que lleva a su capítulo; al pasar por encima se lee cuál es
+  var MIDE = document.createElement('canvas').getContext('2d');
+  function unaLinea(el, textos) {   // letra (en rem) con la que el más largo de los textos cabe en una sola línea; nunca más de 1 ni menos de 0,65
+    var cs = getComputedStyle(el), rem = parseFloat(getComputedStyle(document.documentElement).fontSize), an = el.clientWidth; if (!an) return;
+    MIDE.font = cs.fontWeight + ' ' + rem + 'px ' + cs.fontFamily;
+    var mx = Math.max.apply(null, textos.map(function (x) { return MIDE.measureText(x).width; }));
+    el.style.fontSize = Math.max(0.65, Math.min(1, Math.floor(an / mx * 97) / 100)) + 'rem';
+  }
+  function textoPaso(i) {   // «Capítulo 3 de 9»; con el panel minimizado o al señalar un tramo, «3. Nombre». Manda el nombre más largo: todos del mismo tamaño
+    var k = i === undefined && $('#panel').classList.contains('min') ? estado.capa : i;
+    $('#paso').textContent = k === undefined ? 'Capítulo ' + (estado.capa + 1) + ' de ' + CAPAS.length : (k + 1) + '. ' + CAPAS[k].n;
+    unaLinea($('#paso'), CAPAS.map(function (c, q) { return (q + 1) + '. ' + c.n; }));
+  }
+  if (document.fonts) document.fonts.ready.then(function () { textoPaso(); });   // se mide otra vez con Univia Pro ya cargada
+  window.addEventListener('resize', function () { textoPaso(); });
+  function pintarAvance() {
+    var av = $('#avance'), foco = av.contains(document.activeElement);
+    av.innerHTML = CAPAS.map(function (c, i) {
+      var act = i === estado.capa, pd = pendiente(c);
+      return '<button data-capa="' + i + '" class="' + (i < estado.capa ? 'hecho' : act ? 'actual' + (recorrido ? ' corre' : '') : '') + (pd ? ' falta' : '') + '" tabindex="' + (act ? 0 : -1) + '"' + (act ? ' aria-current="step"' : '') + ' aria-label="Capítulo ' + (i + 1) + ': ' + esc(c.n) + (pd ? ' (pendiente)' : '') + '"><i></i></button>';
+    }).join('');
+    if (foco) av.querySelector('.actual').focus();
+    textoPaso();
+  }
   function pintarPanel() {
     var ol = $('#capas'), h = '';
     CAPAS.forEach(function (c, i) {
       var act = i === estado.capa, cuerpo = '';
       if (act) {
         if (!pendiente(c)) cuerpo += '<p class="guia">' + esc(c.guia) + '</p>';
-        if (noAplica(c)) cuerpo += '<div class="vacio"><b>No aplica al ' + esc(NOM_EJE[estado.eje]) + '</b><p>El Puerto Seco San Román está en Juliaca, Puno. Elija «Sur» o «Perú» para ver su información.</p></div>';
-        else if (pendiente(c)) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[estado.eje]) + '</b><p>Aún no hay información de este capítulo para el eje elegido. Se mostrará aquí cuando se cargue.</p></div>';
+        if (pendiente(c)) cuerpo += '<div class="vacio"><b>Pendiente para el ' + esc(NOM_EJE[estado.eje]) + '</b><p>Aún no hay información de este capítulo para el eje elegido. Se mostrará aquí cuando se cargue.</p>' + (ejesCon(c).length ? '<p>Ya se puede ver en:</p><div class="chips">' + ejesCon(c).map(function (e) { return '<button class="chip" data-ver-eje="' + e + '">' + esc(NOM_EJE[e]) + '</button>'; }).join('') + '</div>' : '') + '</div>';
         else {
-        if (c.ejes.length && estado.eje === 'peru' && c.id !== 'pseco') cuerpo += '<p class="aviso-dato">Con información: ' + esc(c.ejes.map(function (e) { return NOM_EJE[e]; }).join(', ')) + '. Pendientes: ' + esc(MAPA.ejes.filter(function (e) { return c.ejes.indexOf(e.id) < 0; }).map(function (e) { return e.nombre; }).join(' y ')) + '.</p>';
+        if (c.ejes.length && estado.eje === 'peru') cuerpo += '<p class="aviso-dato">Con información: ' + esc(c.ejes.map(function (e) { return NOM_EJE[e]; }).join(', ')) + '. Pendientes: ' + esc(MAPA.ejes.filter(function (e) { return c.ejes.indexOf(e.id) < 0; }).map(function (e) { return e.nombre; }).join(' y ')) + '.</p>';
         if (c.aviso) cuerpo += '<p class="aviso-dato">' + esc(c.aviso) + '</p>';
         var hayPr = c.capas.indexOf('proyectos') >= 0 && proyectosCapa(c.id).length;
         if (c.metricas.length > 1 && !estado.indGlobal && (c.metricas.some(conDatos) || !hayPr)) cuerpo += '<div class="chips" role="group" aria-label="Indicador del mapa">' + c.metricas.map(function (m, k) { return '<button class="chip" data-met="' + k + '" aria-pressed="' + (metricaActual() === m) + '"' + (conDatos(m) ? '' : ' disabled title="Las fuentes no traen este indicador para el ' + esc(NOM_EJE[ejeVigente()]) + '"') + '>' + esc(m.c) + '</button>'; }).join('') + '</div>';
@@ -1009,20 +1283,20 @@
         if (c.id === 'ejes') cuerpo += panelEjes();
         else if (c.id === 'corredores') cuerpo += panelCorredores();
         else if (c.id === 'cadenas') cuerpo += panelCadenas(estado.foco && estado.foco.cad);
-        else if (c.id === 'pseco') cuerpo += panelPseco();
         else if (c.id === 'fuentes') cuerpo += panelFuentes();
         cuerpo += cifrasPorEje(c.id);
-        if (c.capas.indexOf('proyectos') >= 0) { var prs = proyectosCapa(c.id); if (prs.length) cuerpo += listaProyectos(prs, c.id === 'oportunidades' || c.id === 'servicios' || c.id === 'pseco'); }
+        if (c.id === 'oportunidades' && D.proyectos.some(function (p) { return p.id === 'p_pseco' && proyEnEje(p); })) cuerpo += seccion('Estudio disponible: Puerto Seco San Román', panelPseco(), true);   // solo si el eje elegido incluye el proyecto
+        if (c.capas.indexOf('proyectos') >= 0) { var prs = proyectosCapa(c.id); if (prs.length) cuerpo += listaProyectos(prs, c.id === 'oportunidades' || c.id === 'servicios'); }
         }
       }
-      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + (pendiente(c) ? '<small class="pend">' + (noAplica(c) ? 'No aplica' : 'Pendiente') + '</small>' : '') + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
+      h += '<li class="capa' + (act ? ' activa' : '') + '"><button class="capa-cab" data-capa="' + i + '" aria-expanded="' + act + '"><span class="capa-num">' + (i + 1) + '</span><span class="capa-nom">' + esc(c.n) + (pendiente(c) ? '<small class="pend">' + 'Pendiente' + '</small>' : '') + '</span>' + ico('chev') + '</button><div class="capa-cuerpo">' + cuerpo + '</div></li>';
     });
     ol.innerHTML = h;
-    $('#paso').textContent = 'Capítulo ' + (estado.capa + 1) + ' de ' + CAPAS.length;
-    $('#avance').innerHTML = CAPAS.map(function (c, i) { return '<i class="' + (i < estado.capa ? 'hecho' : i === estado.capa ? 'actual' + (recorrido ? ' corre' : '') : '') + '"></i>'; }).join('');
+    pintarAvance();
     $('#subtitulo').textContent = CAPAS[estado.capa].n;
     pintarEjes();
-    $('#btn-ant').disabled = estado.capa === 0; $('#btn-sig').disabled = estado.capa === CAPAS.length - 1;
+    $('#btn-ant').disabled = estado.capa === 0;
+    $('#btn-sig').innerHTML = estado.capa === CAPAS.length - 1 ? 'Ir al primero' : 'Siguiente' + ico('sig');
   }
   // Clics en panel y ficha: proyecto, corredor, ruta E2, cadena, acopio, capítulo
   function accion(e) {
@@ -1038,14 +1312,29 @@
     return true;
   }
   $('#capas').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-capa]'); if (b) { irCapa(+b.dataset.capa); return; }
+    var b = e.target.closest('[data-capa]'); if (b) { detenerRecorrido(); irCapa(+b.dataset.capa); return; }
+    var ve = e.target.closest('[data-ver-eje]'); if (ve) { cambiarEje(ve.dataset.verEje); return; }
     var m = e.target.closest('[data-met]'); if (m && !m.disabled) { estado.metrica[estado.capa] = +m.dataset.met; colorear(); pintarPanel(); actualizarDeps(); return; }
     accion(e);
   });
   $('#capas').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.fila[data-id]')) { e.preventDefault(); accion(e); } });
-  $('#btn-ant').innerHTML = ico('ant') + 'Anterior'; $('#btn-sig').innerHTML = 'Siguiente' + ico('sig');
-  $('#btn-ant').onclick = function () { irCapa(estado.capa - 1); };
-  $('#btn-sig').onclick = function () { irCapa(estado.capa + 1); };
+  $('#btn-ant').innerHTML = ico('ant') + 'Anterior';
+  $('#btn-ant').onclick = function () { detenerRecorrido(); irCapa(estado.capa - 1); };
+  $('#btn-sig').onclick = function () { detenerRecorrido(); irCapa((estado.capa + 1) % CAPAS.length); };
+  (function () {
+    var av = $('#avance'), tr = function (e) { return e.target.closest('[data-capa]'); };
+    av.addEventListener('click', function (e) { var b = tr(e); if (b) { detenerRecorrido(); irCapa(+b.dataset.capa); } });
+    av.addEventListener('pointerover', function (e) { var b = tr(e); if (b && e.pointerType !== 'touch') textoPaso(+b.dataset.capa); });
+    av.addEventListener('pointerleave', function () { textoPaso(); });
+    // Pantalla táctil: deslizar el panel a los lados cambia de capítulo (el mapa sigue moviéndose con su propio gesto)
+    var p = $('#panel'), t0 = null;
+    p.addEventListener('touchstart', function (e) { t0 = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+    p.addEventListener('touchend', function (e) {
+      if (!t0) return; var dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y, i = estado.capa + (dx < 0 ? 1 : -1); t0 = null;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || i < 0 || i >= CAPAS.length) return;
+      detenerRecorrido(); irCapa(i);
+    }, { passive: true });
+  })();
   $('.hoja-ico[data-ico="capas"]').innerHTML = ico('capas');
 
   // ---- Panel «Capas»: encender o apagar cada capa y elegir el indicador de los departamentos
@@ -1082,9 +1371,10 @@
   });
   function cambiarEje(e) {
     if (e !== 'peru' && !EJES[e]) return;
-    var antes = pendiente(CAPAS[estado.capa]); estado.eje = e; if (pendiente(CAPAS[estado.capa]) !== antes) { capasPorDefecto(); if (!pop.hidden) pintarCapasPop(); } limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps(); ir(vistaCap(CAPAS[estado.capa]));
+    var cm = estado.cmp, antes = pendiente(CAPAS[estado.capa]); estado.eje = e; if (pendiente(CAPAS[estado.capa]) !== antes) { capasPorDefecto(); if (!pop.hidden) pintarCapasPop(); } limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps(); ir(vistaCap(CAPAS[estado.capa]));
+    if (cm) comparar(cm.tipo, cm.ids);   // la comparación sigue abierta: así se eligen departamentos de otro eje
     var c = CAPAS[estado.capa], np = D.proyectos.filter(function (p) { return e === 'peru' || ejesDe(p).indexOf(e) >= 0; }).length, nd = D.departamentos.filter(function (d) { return e === 'peru' || AMB[d.nombre] === EJES[e].ambito; }).length;
-    avisar(noAplica(c) ? NOM_EJE[e] + ': «' + c.n + '» no aplica a este eje' : pendiente(c) ? NOM_EJE[e] + ': «' + c.n + '» está pendiente de información' : NOM_EJE[e] + ': ' + np + ' proyectos en el mapa y ' + (nd ? nd + ' departamentos con cifras' : 'ningún departamento con cifras'), EJES[e] ? EJES[e].color : '#575756');
+    avisar(pendiente(c) ? NOM_EJE[e] + ': «' + c.n + '» está pendiente de información' : NOM_EJE[e] + ': ' + np + ' proyectos en el mapa y ' + (nd ? nd + ' departamentos con cifras' : 'ningún departamento con cifras'), EJES[e] ? EJES[e].color : '#575756');
   }
   var avisoT = 0;
   function avisar(txt, col) { var a = $('#aviso'); a.textContent = txt; a.style.setProperty('--c', col); a.classList.add('ver'); clearTimeout(avisoT); avisoT = setTimeout(function () { a.classList.remove('ver'); }, 3500); }
@@ -1098,17 +1388,28 @@
       B.rutasE2.forEach(function (r) { [r.id_nodo_origen, r.id_nodo_destino].forEach(function (n) { var p = D.puntos[n]; if (p) l.push([p.lon, p.lat]); }); });
       var v = calcularEncuadre(l, 320, 1.02, true); v.tilt = 0.5; v.az = 0; return v;
     }
-    if (c.encuadre === 'juliaca') { var vj = calcularEncuadre([[-71.9, -14.2], [-68.9, -17.0]], 260, 1.02, true); vj.tilt = 0.55; vj.az = 0; return vj; }
     return vistaEje();
   }
   function irCapa(i) {
     if (i < 0 || i >= CAPAS.length) return;
-    estado.capa = i; $('#aviso').classList.remove('ver'); capasPorDefecto(); if (!pop.hidden) pintarCapasPop();
+    var sentido = i >= estado.capa ? 'entra-der' : 'entra-izq'; cerrarGrupo(); estado.capa = i; $('#aviso').classList.remove('ver'); capasPorDefecto(); if (!pop.hidden) pintarCapasPop();
     limpiar(true); pintarPanel(); colorear(); visibilidad(); actualizarDeps();
     ir(vistaCap(CAPAS[i]));
-    var act = document.querySelector('.capa.activa'), cj = $('#panel .hoja-cuerpo'); if (act) cj.scrollTop += act.getBoundingClientRect().top - cj.getBoundingClientRect().top - 6;   // el capítulo abierto queda a la vista
+    var act = document.querySelector('.capa.activa'); if (act && !ESTATICO) act.classList.add(sentido); var cj = $('#panel .hoja-cuerpo'); if (act) cj.scrollTop += (act.getBoundingClientRect().top - cj.getBoundingClientRect().top) / (cj.getBoundingClientRect().width / cj.offsetWidth || 1) - 6;   // el capítulo abierto queda a la vista
   }
   function rutasCapa(id) { var s = {}; if (!estado.on.rutas_dsi) return s; proyectosCapa(id).forEach(function (p) { p.rutas.forEach(function (r) { s[r] = 1; }); }); return s; }
+  // Rutas y vías entran y salen de a pocos: visibilidad() decide el destino y fundirLineas() lo alcanza cuadro a cuadro
+  function alistarFundido() {
+    Object.keys(CINTAS).forEach(function (r) { var c = CINTAS[r], u = c.mat.uniforms.opac; c.opT = c.mesh.visible ? u.value : 0; if (ESTATICO) { c.opA = c.opT; return; } c.opA = c.opA || 0; u.value = c.opA; c.mesh.visible = c.opT > 0 || c.opA > 0.01; });
+    LVIAS.concat(LFERRO || []).forEach(function (l) { var u = l.userData; if (u.max === undefined) { u.max = l.material.opacity; u.op = l.visible ? u.max : 0; } u.meta = l.visible ? u.max : 0; if (ESTATICO) return; l.material.opacity = u.op; l.visible = u.meta > 0 || u.op > 0.01; });
+  }
+  function fundirLineas(dt) {
+    if (ESTATICO) return false; var mov = false, k = Math.min(1, dt * 7);
+    Object.keys(CINTAS).forEach(function (r) { var c = CINTAS[r]; if (c.opT === undefined || c.opA === c.opT) return; c.opA += (c.opT - c.opA) * k; if (Math.abs(c.opT - c.opA) < 0.01) c.opA = c.opT; c.mat.uniforms.opac.value = c.opA; if (!c.opA) c.mesh.visible = false; mov = true; });
+    LVIAS.concat(LFERRO || []).forEach(function (l) { var u = l.userData; if (u.meta === undefined || u.op === u.meta) return; u.op += (u.meta - u.op) * k; if (Math.abs(u.meta - u.op) < 0.01) u.op = u.meta; l.material.opacity = u.op; if (!u.op) l.visible = false; mov = true; });
+    return mov;
+  }
+  function ver(el, si) { if (el.classList.contains('oculto') === si) el.classList.toggle('oculto', !si); }   // oculto = visibility: hidden, sin toque ni teclado
   function visibilidad() {
     var id = CAPAS[estado.capa].id, rs = rutasCapa(id), sel = estado.sel ? D.proyectos.filter(function (p) { return p.id === estado.sel; })[0] : null, foco = estado.foco;
     var rsSel = {}, conect = {}, hay = !!(sel || foco);
@@ -1161,11 +1462,12 @@
     ACO.forEach(function (a) { a.base = !!estado.on.acopios || !!(foco && foco.aco && foco.aco[a.aco]); a.el.classList.toggle('sel', !!(foco && foco.aco && foco.aco[a.aco])); });
     MK.forEach(function (a) {
       var vis = (estado.on.proyectos && proyectosCapa(id).indexOf(a.pr) >= 0) || (sel && a.pr.id === sel.id) || !!(foco && foco.proy && foco.proy[a.pr.id]);
-      a.vis = !!vis; a.el.classList.toggle('oculto', !vis);
+      a.vis = !!vis; if (!vis) ver(a.el, false);   // mostrarlos es tarea de cuadro()
       a.el.classList.toggle('sel', !!sel && a.pr.id === sel.id);
       a.el.classList.toggle('conectado', hay && !(sel && a.pr.id === sel.id) && (!!conect[a.pid] || !!(foco && foco.proy && foco.proy[a.pr.id])));
     });
     capaDom.classList.toggle('atenuado', hay); capaDom.classList.toggle('modo-ejes', !!estado.on.ejes);
+    alistarFundido();
     if (visibilidad.ult !== estado.sel) { visibilidad.ult = estado.sel; ponerVehiculos(sel ? sel.rutas : []); }
     Object.keys(ROT_PT).forEach(function (pid) {
       var a = ROT_PT[pid], enRuta = false;
@@ -1191,24 +1493,39 @@
   var ficha = $('#ficha');
   $('#ficha-cerrar').innerHTML = ico('cerrar');
   $('#ficha-cerrar').onclick = function () { limpiar(); };
+  document.addEventListener('click', function (e) { if (e.target.closest('.btn-min')) setTimeout(function () { textoPaso(); }, 260); });   // al minimizar cambia el ancho: se recalcula la letra
   document.querySelectorAll('.btn-min').forEach(function (b) {
     b.innerHTML = ico('chev'); b.firstChild.style.transform = 'rotate(180deg)';
     b.onclick = function () { var h = $('#' + b.dataset.min), min = !h.classList.contains('min'); h.classList.toggle('min', min); b.setAttribute('aria-expanded', String(!min)); b.title = min ? 'Expandir' : 'Minimizar'; b.firstChild.style.transform = min ? '' : 'rotate(180deg)'; setTimeout(actualizarDesplazamiento, 260); };
   });
+  // Las secciones de la ficha se abren solas al ir bajando. La que alguien cierra a mano se queda cerrada
+  var cuerpoF = $('#ficha-cuerpo'), bajaF = 0;
+  function abrirSiguiente() {
+    var d = cuerpoF.querySelector('details.sec:not([open]):not([data-cerrada])'); if (!d) return false;
+    var c = cuerpoF.getBoundingClientRect(), r = d.getBoundingClientRect(), fin = cuerpoF.scrollTop + cuerpoF.clientHeight >= cuerpoF.scrollHeight - 30;
+    if (r.top > c.bottom - c.height * 0.12 && !fin) return false; d.open = true; return true;
+  }
+  function llenarFicha() { for (var n = 0; n < 12 && !ficha.hidden && cuerpoF.scrollHeight <= cuerpoF.clientHeight + 6; n++) { var d = cuerpoF.querySelector('details.sec:not([open]):not([data-cerrada])'); if (!d) return; d.open = true; } }   // si sobra espacio, no hace falta bajar
+  cuerpoF.addEventListener('scroll', function () { var y = cuerpoF.scrollTop, baja = y > bajaF; bajaF = y; if (baja) abrirSiguiente(); }, { passive: true });
+  cuerpoF.addEventListener('click', function (e) { var s = e.target.closest('summary'), d = s && s.parentNode; if (d && d.classList.contains('sec')) { if (d.open) d.dataset.cerrada = '1'; else delete d.dataset.cerrada; } });
+  (function () {   // en pantalla táctil, deslizar la ficha hacia la derecha la cierra
+    var t0 = null; ficha.addEventListener('touchstart', function (e) { t0 = e.touches.length === 1 && !e.target.closest('canvas') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+    ficha.addEventListener('touchend', function (e) { if (!t0) return; var dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y; t0 = null; if (dx > 90 && dx > 2.5 * Math.abs(dy)) $('#ficha-cerrar').click(); }, { passive: true });
+  })();
   function mostrarFicha(icoN, col, tit, sub, cuerpo, oscuro, ancha) {
-    ficha.hidden = false; ficha.classList.remove('min'); ficha.classList.toggle('ancha', !!ancha); if (VISTA) VISTA.activa = false;
+    ficha.hidden = false; ficha.classList.remove('min'); ficha.classList.toggle('ancha', !!ancha); ficha.classList.remove('cmp'); btnCmp.setAttribute('aria-pressed', 'false'); if (VISTA) VISTA.activa = false;
     var bm = ficha.querySelector('.btn-min'); bm.setAttribute('aria-expanded', 'true'); bm.firstChild.style.transform = 'rotate(180deg)';
     var fi = $('#ficha-ico'); fi.innerHTML = ico(icoN); fi.style.background = col; fi.style.color = oscuro ? '#3d3d3c' : '#fff';
-    $('#ficha-tit').textContent = tit; $('#ficha-sub').textContent = sub || ''; $('#ficha-cuerpo').innerHTML = cuerpo; $('#ficha-cuerpo').scrollTop = 0;
+    $('#ficha-tit').textContent = tit; $('#ficha-sub').textContent = sub || ''; setTimeout(function () { unaLinea($('#ficha-sub'), [$('#ficha-sub').textContent]); }, 260); $('#ficha-cuerpo').innerHTML = cuerpo; $('#ficha-cuerpo').scrollTop = 0; bajaF = 0; setTimeout(llenarFicha, 60);
     setTimeout(actualizarDesplazamiento, 30);
   }
   function nombrePunto(id) { var p = D.puntos[id]; return p ? p.nombre : id; }
   function seleccionar(id) {
     var pr = D.proyectos.filter(function (p) { return p.id === id; })[0]; if (!pr) return;
     detenerRecorrido();
-    estado.sel = id; estado.selDep = null; estado.foco = null; colorear();
+    estado.cmp = null; estado.sel = id; estado.selDep = null; estado.foco = null; colorear();
     var col = SECTOR_COLOR[pr.sector] || '#575756', h = '';
-    if (M && M.geo(pr.maqueta, 0)) h += '<figure class="maq3d"><figcaption>Maqueta ilustrativa: no representa el diseño del proyecto.</figcaption></figure>';
+    if (M && M.nombres.indexOf(pr.maqueta) >= 0) h += '<figure class="maq3d"><figcaption>Maqueta ilustrativa: no representa el diseño del proyecto.</figcaption><button class="icono amplia" data-visor title="Ver el modelo en grande" aria-label="Ver el modelo en grande">' + ico('ampliar') + '</button></figure>';
     h += '<div class="estado"><span class="fuerte" style="--c:' + (ESTADO_COLOR[pr.estado] || '#575756') + '">' + esc(pr.estado) + '</span>' + (pr.modalidad ? '<span>' + esc(pr.modalidad) + '</span>' : '') + (pr.portafolio && pr.portafolio !== pr.estado ? '<span>' + esc(pr.portafolio) + '</span>' : '') + '<span>' + esc(pr.sector) + '</span></div>';
     var cif = '';
     if (pr.monto != null) cif += '<div class="monto">' + dinero(pr.monto, pr.moneda) + '</div>';
@@ -1227,6 +1544,7 @@
     } else if (pr.puntos.length > 1) {
       con += '<p>Puntos del proyecto: ' + pr.puntos.map(nombrePunto).map(esc).join(', ') + '.</p><p class="nota">Las fuentes no registran rutas logísticas para este proyecto.</p>';
     } else con += '<p class="nota">Las fuentes no registran rutas logísticas para este proyecto.</p>';
+    if (pr.rutas.length || pr.puntos.length > 1) con += '<button class="btn texto" data-todo>Ver todo el recorrido</button>';
     h += seccion('Conexiones logísticas', con, true);
     if (pr.desc) h += seccion('Descripción', '<p>' + esc(pr.desc) + '</p>', !cif);
     var ub = pr.ubic === 'Sin ubicación' ? 'Las fuentes no indican la ubicación: no se marca en el mapa.' : pr.ubic === 'OSM' ? 'Ubicación según OpenStreetMap.' : 'Ubicación referencial (OpenStreetMap), no es el emplazamiento exacto del proyecto.';
@@ -1241,13 +1559,22 @@
     var lista = [];
     pr.rutas.forEach(function (r) { trazar(r).forEach(function (rama) { rama.forEach(function (p) { lista.push(p); }); }); });
     pr.puntos.forEach(function (p) { lista.push([D.puntos[p].lon, D.puntos[p].lat]); });
-    if (lista.length) setTimeout(function () { encuadrar(lista, 300); }, 40);
+    if (!lista.length) return;
+    ajustarCamara(); camara.updateMatrixWorld();
+    var enc = calcularEncuadre(lista, 480), cerca = null, md = Infinity, izq = movil() ? 0 : $('#panel').getBoundingClientRect().right, w = lienzo.clientWidth, h2 = lienzo.clientHeight;
+    if (cam.dist < enc.dist && cam.dist < 110) MK.forEach(function (a) {   // ya se mira de cerca y el proyecto está a la vista: se centra sin alejar
+      if (a.pr !== pr) return; var v = a.p.clone().project(camara), x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h2, d = Math.hypot(x - w / 2, y - h2 / 2); if (v.z < 1 && x > izq && x < w && y > 0 && y < h2 && d < md) { md = d; cerca = a; }
+    });
+    if (cerca) ir({ x: cerca.p.x, z: cerca.p.z + cam.dist * 0.04, dist: cam.dist }, 700); else setTimeout(function () { encuadrar(lista, 480); }, 40);
+    var bt = $('#ficha-cuerpo [data-todo]'); if (bt) bt.onclick = function () { encuadrar(lista, 480); };
+
   }
-  function abrirDep(n) {
+  function abrirDep(n, quieto) {   // quieto: ya se está mirando de cerca, el mapa no se mueve
     var d = DEP[n], id = CAPAS[estado.capa].id, h = '', falta = [], eje = MAPA.ejes.filter(function (e) { return AMB[n] === e.ambito; })[0];
     if (!CENTRO[n]) return;
+    if (estado.cmp && estado.cmp.tipo === 'dep' && DEP[n]) { alternarCmp(n); return; }   // comparando: tocar el mapa agrega o quita
     detenerRecorrido();
-    estado.sel = null; estado.selDep = n; estado.foco = null; colorear(); visibilidad();
+    estado.cmp = null; estado.sel = null; estado.selDep = n; estado.foco = null; colorear(); visibilidad();
     if (d) {
       if (d.cartera != null) h += seccion('Cartera 2026-2030', '<div class="cifra"><b>' + dinero(d.cartera, 'USD') + '</b><span>' + (d.cartera ? 'por adjudicar, con adendas' : 'sin proyectos en cartera') + '</span></div><p class="nota">De los proyectos que abarcan varios departamentos cuenta solo la parte que le asigna el Excel. No incluye los potenciales. Fuente: ' + esc(METRICA.cartera.fuente) + '.</p>', id !== 'infra' && id !== 'sectores');
       if (d.pbi != null || d.exp != null) h += seccion('Economía', '<div class="cifra"><b>' + fmt(d.pbi, 1) + ' %</b><span>del PBI del Perú</span></div>' +
@@ -1276,9 +1603,9 @@
     if (!d) h += '<div class="vacio"><b>Sin cifras de ' + esc(n) + '</b><p>Las fuentes no traen indicadores de este departamento' + (prs.length ? ', pero sí estos proyectos.' : '.') + '</p></div>';
     if (prs.length) h += '<h3 class="mini">Proyectos en el mapa (' + prs.length + ')</h3>' + listaProyectos(prs, id === 'oportunidades' || id === 'servicios' || d.pbi == null);
     if (falta.length) h += '<p class="nota sin-dato">Sin datos en las fuentes: ' + esc(falta.join(', ')) + '.</p>';
-    if (eje) h += '<p><button class="btn texto" data-eje="' + eje.id + '">Ver el ' + esc(eje.nombre) + '</button></p>';
+    h += '<p>' + (d ? '<button class="btn texto" data-cmp-con="dep">' + ico('comparar') + 'Comparar</button>' : '') + (eje ? '<button class="btn texto" data-eje="' + eje.id + '">Ver el ' + esc(eje.nombre) + '</button>' : '') + '</p>';
     mostrarFicha('terreno', eje ? eje.color : '#575756', n, 'Departamento' + (eje ? ' · ' + eje.nombre : ''), h);
-    var c = CENTRO[n]; ir({ x: X(c.lon), z: Z(c.lat) + 6, dist: n === 'Loreto' ? 190 : 95 });
+    var c = CENTRO[n]; if (!quieto) ir({ x: X(c.lon), z: Z(c.lat) + 6, dist: n === 'Loreto' ? 190 : 95 });
   }
   // ---- Ficha de un eje logístico: participación, rutas, exportaciones, cifras por capítulo y proyectos
   function abrirEje(id) {
@@ -1300,7 +1627,7 @@
     if (adj.length) h += '<h3 class="mini">Proyectos adjudicados (' + adj.length + ')</h3>' + listaProyectos(adj, false);
     if (fut.length) h += '<h3 class="mini">Cartera y proyectos potenciales (' + fut.length + ')</h3>' + listaProyectos(fut, false);
     if (id === 'centro') h += '<p class="nota sin-dato">Pendiente en este eje: PBI, competitividad (ICCR), exportaciones y Obras por Impuestos por departamento.</p>';
-    h += '<p class="nota">Fuente: ' + esc(e.fuente) + '.</p>';
+    h += '<p class="nota">Fuente: ' + esc(e.fuente) + '.</p><p><button class="btn texto" data-cmp-con="eje">' + ico('comparar') + 'Comparar los ejes</button></p>';
     mostrarFicha('Transporte', e.color, e.nombre, 'Eje logístico', h);
     if (ser) setTimeout(graficoExp, 0);
     enfocar(f, null); if (CAPAS[estado.capa].id === 'ejes') pintarPanel();
@@ -1326,7 +1653,7 @@
   // ---- Fichas de la logística (corredor, ruta E2, cadena, acopio) y del estudio del Puerto Seco
   function enfocar(foco, lista) {
     detenerRecorrido();
-    estado.sel = null; estado.selDep = null; estado.foco = foco; colorear(); visibilidad();
+    estado.cmp = null; estado.sel = null; estado.selDep = null; estado.foco = foco; colorear(); visibilidad();
     if (lista && lista.length) setTimeout(function () { encuadrar(lista, 320); }, 40);
   }
   function focoVacio() { return { crl: {}, e2: {}, nodos: {}, aco: {}, proy: {} }; }
@@ -1433,7 +1760,7 @@
     var W = svg.clientWidth || 360, r = rem(), H = Math.round(r * 10);
     var an = IND('E3_HORIZONTE').filter(function (x) { return x.indicador === 'Capacidad estática P50'; }).map(function (x) { return +x.anio; });
     function v(n, a) { return +uno('E3_HORIZONTE', 'Capacidad estática ' + n, a).magnitud; }
-    var ml = r * 2.6, mr = r * .8, mt = r * .6, mb = r * 1.6, a0 = Math.min.apply(null, an), a1 = Math.max.apply(null, an);
+    var ml = r * 2.9, mr = r * 1.4, mt = r * .6, mb = r * 1.6, a0 = Math.min.apply(null, an), a1 = Math.max.apply(null, an);
     var ymax = Math.ceil(Math.max.apply(null, an.map(function (a) { return v('P90', a); })) / 5000) * 5000;
     function Xs(a) { return ml + (a - a0) / (a1 - a0) * (W - ml - mr); } function Ys(t) { return mt + (1 - t / ymax) * (H - mt - mb); }
     var g = '';
@@ -1443,17 +1770,18 @@
     g += '<polyline points="' + an.map(function (a) { return Xs(a) + ',' + Ys(v('P50', a)); }).join(' ') + '" fill="none" stroke="#C3261F" stroke-width="2"/>';
     an.forEach(function (a) {
       g += '<circle cx="' + Xs(a) + '" cy="' + Ys(v('P50', a)) + '" r="4" fill="#C3261F" stroke="#fff" stroke-width="2"><title>' + a + ': P50 ' + fmt(v('P50', a)) + ' t · P10 ' + fmt(v('P10', a)) + ' t · P90 ' + fmt(v('P90', a)) + ' t</title></circle>';
-      if (a === 2032 || a === a1) g += '<text x="' + (Xs(a) - 6) + '" y="' + (Ys(v('P50', a)) - r * .5) + '" font-size="' + r + '" text-anchor="end" fill="#3d3d3c" font-weight="700">' + fmt(v('P50', a) / 1000, 1) + ' kt</text>';
+      if (a === 2032 || a === a1) g += '<text x="' + (Xs(a) - (a === a1 ? 6 : r * .6)) + '" y="' + (Ys(v('P50', a)) - r * .5) + '" font-size="' + r + '" text-anchor="' + (a === a1 ? 'end' : 'start') + '" fill="#3d3d3c" font-weight="700">' + fmt(v('P50', a) / 1000, 1) + ' kt</text>';
     });
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('height', H); svg.innerHTML = g;
   }
-  $('#ficha-cuerpo').addEventListener('click', function (e) { accion(e); });
+  $('#ficha-cuerpo').addEventListener('click', function (e) { if (e.target.closest('[data-visor]')) { abrirVisor(); return; } accion(e); });
+  $('#visor-x').innerHTML = ico('cerrar'); $('#visor-x').onclick = cerrarVisor; $('#visor-ant').onclick = function () { pasarVisor(-1); }; $('#visor-sig').onclick = function () { pasarVisor(1); };
   $('#ficha-cuerpo').addEventListener('toggle', function (e) { if (e.target.querySelector && e.target.querySelector('#g-capacidad')) graficoCapacidad(); if (e.target.querySelector && e.target.querySelector('#g-exp')) graficoExp(); }, true);
   $('#ficha-cuerpo').addEventListener('mouseover', function (e) { var z = e.target.closest('[data-tip]'); if (z) tip(z, z.dataset.tip, z.dataset.tip2); else tip(null); });
   $('#ficha-cuerpo').addEventListener('mouseleave', function () { tip(null); });
   function limpiar(sinCamara) {
-    var habia = estado.sel || estado.selDep || estado.foco;
-    estado.sel = null; estado.selDep = null; estado.foco = null; ficha.hidden = true; tip(null);
+    var habia = estado.sel || estado.selDep || estado.foco || estado.cmp;
+    estado.cmp = null; estado.sel = null; estado.selDep = null; estado.foco = null; ficha.hidden = true; btnCmp.setAttribute('aria-pressed', 'false'); tip(null);
     if (/^(cadenas|ejes)$/.test(CAPAS[estado.capa].id) && habia) pintarPanel();
     if (habia) colorear();
     visibilidad(); setTimeout(actualizarDesplazamiento, 30);
@@ -1465,10 +1793,127 @@
   document.querySelector('[data-nav="in"]').innerHTML = ico('mas');
   document.querySelector('[data-nav="out"]').innerHTML = ico('menos');
   document.querySelector('[data-nav="home"]').innerHTML = ico('casa');
+  var btnNorte = document.querySelector('[data-nav="norte"]'); btnNorte.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 16 12H8z" fill="#C3261F" stroke="none"/><path d="M12 21.5 8 12h8z" fill="#9FA1A2" stroke="none"/></svg>';
+  var gestos = $('#gestos'), btnGestos = $('#btn-gestos'); btnGestos.innerHTML = ico('mano');
+  function verGestos(si) { gestos.hidden = !si; btnGestos.setAttribute('aria-expanded', si ? 'true' : 'false'); }
+  btnGestos.onclick = function () { verGestos(gestos.hidden); };
+  window.addEventListener('pointerdown', function (e) { if (!gestos.hidden && !e.target.closest('#gestos,#btn-gestos')) verGestos(false); });
   $('#mandos').addEventListener('click', function (e) {
     var b = e.target.closest('[data-nav]'); if (!b) return; detenerRecorrido();
-    if (b.dataset.nav === 'in') zoom(0.7); else if (b.dataset.nav === 'out') zoom(1.4); else { limpiar(); ir(vistaEje()); }
+    var n = b.dataset.nav; if (n === 'in') acercarA(0.62); else if (n === 'out') acercarA(1.6); else if (n === 'norte') ir({ az: 0, tilt: Math.min(cam.tilt, 0.55) }, 500); else { limpiar(); ir(Object.assign({ az: 0 }, vistaEje())); }
   });
+  // ---- Comparador: hasta 3 departamentos (se eligen en el mapa o en la lista) o los ejes logísticos, con las mismas cifras de sus fichas
+  var MAX_CMP = 3, ULT_CMP = null;
+  function comparar(tipo, ids) {
+    var orden = tipo === 'eje' ? ['norte', 'centro', 'sur'] : null;
+    ids = ids.filter(function (x, i) { return ids.indexOf(x) === i && (tipo === 'eje' ? EJES[x] : DEP[x]); }).slice(0, MAX_CMP);
+    if (orden) ids.sort(function (a, b) { return orden.indexOf(a) - orden.indexOf(b); });
+    detenerRecorrido(); estado.sel = null; estado.selDep = null; estado.foco = null; estado.cmp = ULT_CMP = { tipo: tipo, ids: ids };
+    colorear(); visibilidad(); pintarCmp();
+  }
+  function abrirCmp() {   // parte de lo que esté abierto; si no hay nada, de la última comparación
+    if (estado.cmp) { limpiar(); return; }
+    var f = estado.foco && estado.foco.eje;
+    if (estado.selDep) comparar('dep', [estado.selDep]);
+    else if (f || !ULT_CMP) comparar('eje', ['norte', 'centro', 'sur']);
+    else comparar(ULT_CMP.tipo, ULT_CMP.ids);
+    encuadrarCmp();
+  }
+  function encuadrarCmp() {
+    var c = estado.cmp; if (!c || !c.ids.length) return;
+    if (c.tipo === 'eje') { setTimeout(function () { ir(vistaGeneral()); }, 280); return; }
+    var l = []; c.ids.forEach(function (n) { var p = CENTRO[n]; if (p) l.push([p.lon - 1.6, p.lat - 1.6], [p.lon + 1.6, p.lat + 1.6]); });
+    setTimeout(function () { var v = calcularEncuadre(l, 600, 1.4, true); v.tilt = 0.4; v.az = 0; ir(v); }, 280);   // espera a que la ficha tome su ancho
+  }
+  function alternarCmp(id) {
+    var c = estado.cmp, l = c.ids.slice(), i = l.indexOf(id), nom = c.tipo === 'eje' ? NOM_EJE[id] : id;
+    if (i >= 0) l.splice(i, 1);
+    else if (l.length >= MAX_CMP) { avisar('Se comparan hasta ' + MAX_CMP + ' a la vez. Quite uno para agregar ' + nom + '.', '#575756'); return; }
+    else l.push(id);
+    comparar(c.tipo, l); avisar(nom + (i >= 0 ? ' salió de la comparación' : ' entró a la comparación') + ' (' + l.length + ' de ' + MAX_CMP + ')', '#C3261F');
+  }
+  // Una fila por indicador. tipo: barra (la más larga es el mayor valor), indice (barra sobre 100), puesto (1 es el mejor), texto
+  function filaCmp(f, ids) {
+    var vs = ids.map(f.v), con = vs.filter(function (v) { return v != null && v !== ''; }), num = f.tipo !== 'texto';
+    if (!con.length) return '';
+    var mx = num ? Math.max.apply(null, con) : 0, mejor = f.tipo === 'puesto' ? Math.min.apply(null, con) : mx, tope = f.tipo === 'indice' ? 100 : mx || 1;
+    return '<div class="cmp-fila" role="row"><span class="cmp-et" role="rowheader">' + esc(f.l) + (f.s ? '<small>' + esc(f.s) + '</small>' : '') + '</span>' + vs.map(function (v) {
+      if (v == null || v === '') return '<span class="cmp-c sin" role="cell">Sin datos</span>';
+      var d = num && con.length > 1 && v === mejor && mejor !== (f.tipo === 'puesto' ? mx : Math.min.apply(null, con));
+      return '<span class="cmp-c' + (d ? ' dest' : '') + (num ? '' : ' txt') + '" role="cell"><b>' + esc(num ? f.f(v) : v) + '</b>' + (f.tipo === 'barra' || f.tipo === 'indice' ? '<i><u style="width:' + Math.max(0, v / tope * 100) + '%"></u></i>' : '') + '</span>';
+    }).join('') + '</div>';
+  }
+  function seccionCmp(tit, filas, ids, nota, abierta) {
+    var falta = [], h = filas.map(function (f) { var x = filaCmp(f, ids); if (!x) falta.push(f.l); return x; }).join('');
+    if (!h) return { h: '', falta: falta };
+    return { h: seccion(tit, '<div class="cmp-tabla" role="table" aria-label="' + tit + '" style="--n:' + ids.length + '">' + h + '</div>' + (nota ? '<p class="nota">' + nota + '</p>' : ''), abierta), falta: falta };
+  }
+  function contar(ids, por, grupos) { return ids && function (id) { return D.proyectos.filter(function (p) { return grupos.indexOf(p.portafolio) >= 0 && por(p).indexOf(id) >= 0; }).length; }; }
+  function depsDe(p) { return p.deps; }
+  function seccionesCmp(c) {
+    var ids = c.ids, usd = METRICA.cartera.f, pct = function (v) { return fmt(v, 1) + ' %'; }, un = function (v) { return fmt(v, 1); }, sol = function (v) { return dinero(v, 'S/'); };
+    var mv = function (k) { return function (n) { return METRICA[k].v(DEP[n]); }; }, de = function (g) { return function (n) { return g(DEP[n]); }; };
+    var por = c.tipo === 'eje' ? ejesDe : depsDe, CARTERA = ['2027', '2028', '2029-2030'];
+    var cuenta = [{ l: 'Proyectos de la cartera', v: contar(ids, por, CARTERA), f: fmt, tipo: 'barra' }, { l: 'Adendas de la cartera', v: contar(ids, por, ['Adenda 2027']), f: fmt, tipo: 'barra' }, { l: 'Proyectos potenciales', v: contar(ids, por, ['Potencial']), f: fmt, tipo: 'barra' }, { l: 'Adjudicados en 2026', v: contar(ids, por, ['Adjudicado 2026']), f: fmt, tipo: 'barra' }];
+    var nc = 'Conteo de proyectos distintos en el mapa. Un proyecto que abarca varios se cuenta en cada uno. Las láminas cuentan aparte cada enlace de transmisión y los dos proyectos de la Red de Loreto.';
+    if (c.tipo === 'dep') {
+      var pil = [['Infraestructura', 'infra'], ['Capital humano', 'capital'], ['Eficiencia de mercados', 'mercados'], ['Institucionalidad', 'instit'], ['Innovación', 'innov']];
+      return [
+        seccionCmp('Cartera 2026-2030', [{ l: 'Monto por adjudicar', s: 'con adendas', v: mv('cartera'), f: usd, tipo: 'barra' }].concat(cuenta), ids, 'Del monto de los proyectos que abarcan varios departamentos cuenta solo la parte de cada uno. ' + nc + ' Fuente: ' + esc(METRICA.cartera.fuente) + '.', true),
+        seccionCmp('APP y PA adjudicados', [{ l: 'Monto adjudicado', v: mv('app_pa'), f: usd, tipo: 'barra' }, { l: 'APP', v: de(function (d) { return d.app.n; }), f: fmt, tipo: 'barra' }, { l: 'Proyectos en Activos', v: de(function (d) { return d.pa.n; }), f: fmt, tipo: 'barra' }], ids, 'Los multirregionales se cuentan completos en cada departamento: no se suman. Fuente: ' + esc(METRICA.app_pa.fuente) + '.', true),
+        seccionCmp('Economía', [{ l: 'Participación en el PBI', v: de(function (d) { return d.pbi; }), f: pct, tipo: 'barra' }, { l: 'Exportaciones 2025', v: de(function (d) { return d.exp; }), f: usd, tipo: 'barra' }, { l: 'Principal producto', v: de(function (d) { return d.producto; }), tipo: 'texto' }], ids, 'Fuente: PPTX diap. 2 (INEI, MINCETUR, MINEM).', true),
+        seccionCmp('Competitividad (ICCR 2025)', [{ l: 'Puesto', s: '1 es el mejor', v: de(function (d) { return d.iccr.puesto; }), f: fmt, tipo: 'puesto' }, { l: 'Índice total', v: de(function (d) { return d.iccr.total; }), f: un, tipo: 'indice' }].concat(pil.map(function (p) { return { l: p[0], v: de(function (d) { return d.iccr[p[1]]; }), f: un, tipo: 'indice' }; })), ids, 'Índices de 0 a 100. Fuente: MEF (2026), PDF pág. 3.', false),
+        seccionCmp('Obras por Impuestos', [{ l: 'Adjudicado', s: '2009-2026', v: de(function (d) { return d.oxiAdj.soles; }), f: sol, tipo: 'barra' }, { l: 'Cartera 2026', v: de(function (d) { return d.oxiCart.soles; }), f: sol, tipo: 'barra' }, { l: 'Tope máximo OxI', v: de(function (d) { return d.tope.total; }), f: sol, tipo: 'barra' }], ids, 'Adjudicado al 14 de setiembre de 2026. Fuente: PDF págs. 9, 10 y 11.', false)
+      ];
+    }
+    var cif = function (id) { return (D.cifras['ejes:' + id] || [])[0] || (D.cifras['ejes:' + id] && D.cifras['ejes:' + id].v ? D.cifras['ejes:' + id] : null); };
+    var ser = function (pre, k) { return function (id) { var x = (D.series[pre + id] || []).filter(function (s) { return k.test(s.c); })[0]; return x ? x.v : null; }; };
+    var secs = []; ids.forEach(function (id) { (D.series['cartera_sector_' + id] || []).forEach(function (s) { if (secs.indexOf(s.c) < 0) secs.push(s.c); }); });
+    var tot = function (s) { return ids.reduce(function (a, id) { return a + ((D.series['cartera_sector_' + id] || []).filter(function (x) { return x.c === s; })[0] || { v: 0 }).v; }, 0); };
+    secs.sort(function (a, b) { return tot(b) - tot(a); });
+    var dudas = ids.map(function (id) { var x = cif(id); return x && /CONFIRMAR/.test(x.d) ? NOM_EJE[id] + ': ' + x.d.replace(/^[^.]*\. /, '') : ''; }).filter(Boolean);
+    return [
+      seccionCmp('Portafolio 2026-2030', [{ l: 'Cartera total', v: function (id) { var x = cif(id); return x ? +x.v.replace(/\D/g, '') : null; }, f: usd, tipo: 'barra' }, { l: 'Parte del portafolio nacional', v: parteEje, f: function (v) { return fmt(v) + ' %'; }, tipo: 'barra' }, { l: 'Qué incluye', s: 'según las láminas', v: function (id) { var x = cif(id); return x ? x.l : null; }, tipo: 'texto' }].concat(cuenta), ids, nc + (dudas.length ? ' ' + esc(dudas.join(' ')) + '.' : '') + ' Fuente: portafolios de los ejes (dic. 2026), láms. 4 y 5.', true),
+      seccionCmp('Cartera por año', [['2027', /^2027$/], ['Adendas 2027', /^Adendas/], ['2028', /^2028$/], ['2029 y 2030', /^2029/]].map(function (a) { return { l: a[0], v: ser('cartera_anio_', a[1]), f: usd, tipo: 'barra' }; }), ids, 'CAPEX más OPEX de los primeros diez años, sin IGV. En Centro y Sur las láminas solo traen 2029. Fuente: portafolios de los ejes, lám. 7.', true),
+      seccionCmp('Cartera por sector', secs.map(function (s) { return { l: s, v: function (id) { var x = (D.series['cartera_sector_' + id] || []).filter(function (y) { return y.c === s; })[0]; return x ? x.v : 0; }, f: usd, tipo: 'barra' }; }), ids, 'Incluye adendas; «USD 0 M» es un sector que no figura en la lámina de ese eje. Fuente: portafolios de los ejes, láms. 6 y 9.', false)
+    ];
+  }
+  function pintarCmp() {
+    var c = estado.cmp, eje = c.tipo === 'eje', ids = c.ids, act = document.activeElement, clave = act && ficha.contains(act) && (act.id || act.dataset.cmpQuita || act.dataset.cmpTipo) ? (act.id ? '#' + act.id : act.dataset.cmpTipo ? '[data-cmp-tipo="' + act.dataset.cmpTipo + '"]' : '#cmp-mas,[data-cmp-pon]') : '';
+    var abiertas = {}, previa = ficha.classList.contains('cmp') && !ficha.hidden, mini = previa && ficha.classList.contains('min'), sc = $('#ficha-cuerpo').scrollTop;
+    if (previa) [].forEach.call(document.querySelectorAll('#ficha-cuerpo details.sec'), function (d) { abiertas[d.querySelector('summary').textContent] = d.open; });
+    var nom = function (id) { return eje ? EJES[id].nombre : id; }, col = function (id) { if (eje) return EJES[id].color; var e = MAPA.ejes.filter(function (x) { return x.ambito === AMB[id]; })[0]; return e ? e.color : '#575756'; };
+    var h = '<div class="chips" role="group" aria-label="Qué comparar"><button class="chip" data-cmp-tipo="dep" aria-pressed="' + !eje + '">Departamentos</button><button class="chip" data-cmp-tipo="eje" aria-pressed="' + eje + '">Ejes</button></div>';
+    if (eje) h += MAPA.ejes.filter(function (e) { return ids.indexOf(e.id) < 0; }).map(function (e) { return '<button class="chip" data-cmp-pon="' + e.id + '">' + ico('mas') + esc(e.nombre) + '</button> '; }).join('');
+    else if (ids.length < MAX_CMP) h += '<select id="cmp-mas" aria-label="Agregar un departamento a la comparación"><option value="">Agregar departamento…</option>' + MAPA.ejes.map(function (e) {
+      return '<optgroup label="' + esc(e.nombre) + '">' + Object.keys(DEP).filter(function (n) { return AMB[n] === e.ambito && ids.indexOf(n) < 0; }).sort(function (a, b) { return a.localeCompare(b, 'es'); }).map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select>';
+    if (ids.length) h += '<div class="cmp-cab" style="--n:' + ids.length + '">' + ids.map(function (id) { return '<span style="--c:' + col(id) + '"><b>' + esc(nom(id)) + '</b><button data-cmp-quita="' + esc(id) + '" title="Quitar" aria-label="Quitar ' + esc(nom(id)) + ' de la comparación">' + ico('cerrar') + '</button></span>'; }).join('') + '</div>';
+    if (ids.length < 2) h += '<div class="vacio"><b>' + (ids.length ? 'Falta uno más para comparar' : 'Elija qué comparar') + '</b><p>' + (eje ? 'Agregue otro eje con los botones de arriba.' : 'Toque los departamentos en el mapa o búsquelos en la lista. Se comparan hasta ' + MAX_CMP + '.') + '</p></div>';
+    if (ids.length) {
+      var falta = []; seccionesCmp(c).forEach(function (s) { h += s.h; falta = falta.concat(s.falta); });
+      if (ids.length > 1) {
+        var por = eje ? ejesDe : depsDe, com = D.proyectos.filter(function (p) { return ids.every(function (id) { return por(p).indexOf(id) >= 0; }); });
+        h += seccion('Proyectos en común (' + com.length + ')', com.length ? '<ul class="lista">' + com.map(itemProyecto).join('') + '</ul>' : '<p>Ningún proyecto del mapa los abarca a todos.</p>', false);
+      }
+      if (falta.length) h += '<p class="nota sin-dato">Sin datos en las fuentes para lo elegido: ' + esc(falta.join(', ')) + '.</p>';
+      if (eje) h += '<p class="nota">Las exportaciones por eje no se comparan: la fuente solo las trae para el Eje Norte.</p>';
+    }
+    
+    mostrarFicha('comparar', '#C3261F', 'Comparar', ids.length ? ids.map(nom).join(' · ') : 'Departamentos o ejes', h, false, true); ficha.classList.add('cmp'); setTimeout(actualizarDesplazamiento, 260);
+    if (mini) ficha.querySelector('.btn-min').click();   // minimizada, deja libre el mapa para seguir eligiendo
+    if (previa) { [].forEach.call(document.querySelectorAll('#ficha-cuerpo details.sec'), function (d) { var k = d.querySelector('summary').textContent; if (k in abiertas) d.open = abiertas[k]; }); $('#ficha-cuerpo').scrollTop = sc; }
+    if (clave) { var el = $('#ficha-cuerpo').querySelector(clave) || $('#ficha-cuerpo').querySelector('button'); if (el) el.focus(); }
+    btnCmp.setAttribute('aria-pressed', 'true');
+  }
+  var btnCmp = $('#btn-comparar'); btnCmp.innerHTML = ico('comparar') + '<span>Comparar</span>'; btnCmp.onclick = abrirCmp;
+  $('#ficha-cuerpo').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-cmp-tipo],[data-cmp-quita],[data-cmp-pon],[data-cmp-con]'); if (!t) return;
+    if (t.dataset.cmpTipo) { if (estado.cmp.tipo !== t.dataset.cmpTipo) { comparar(t.dataset.cmpTipo, t.dataset.cmpTipo === 'eje' ? ['norte', 'centro', 'sur'] : []); $('#ficha-cuerpo').scrollTop = 0; encuadrarCmp(); } }
+    else if (t.dataset.cmpCon) { comparar(t.dataset.cmpCon, t.dataset.cmpCon === 'eje' ? ['norte', 'centro', 'sur'] : [estado.selDep]); encuadrarCmp(); }
+    else alternarCmp(t.dataset.cmpQuita || t.dataset.cmpPon);
+  });
+  $('#ficha-cuerpo').addEventListener('change', function (e) { if (e.target.id === 'cmp-mas' && e.target.value) { alternarCmp(e.target.value); encuadrarCmp(); } });
+
   var recorrido = null, btnRec = $('#btn-recorrido');
   btnRec.innerHTML = ico('play');
   function detenerRecorrido() { if (!recorrido) return; clearInterval(recorrido); recorrido = null; btnRec.setAttribute('aria-pressed', 'false'); btnRec.innerHTML = ico('play'); var av = document.querySelector('#avance .corre'); if (av) av.classList.remove('corre'); }
@@ -1481,28 +1926,50 @@
     var av = document.querySelector('#avance .actual'); if (av) av.classList.add('corre');
   };
   window.addEventListener('keydown', function (e) {
-    if (e.target.closest && e.target.closest('input,textarea')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select')) return;
     var k = e.key;
+    if (k === 'Escape' && !cajaGrupo.hidden) { cerrarGrupo(); return; }
+    if (VISTA && VISTA.visor) {   // con el modelo en grande, el teclado maneja el visor
+      if (k === 'Escape') cerrarVisor(); else if (k === 'ArrowRight' || k === 'PageDown') pasarVisor(1); else if (k === 'ArrowLeft' || k === 'PageUp') pasarVisor(-1); else if (k === 'f' || k === 'F') $('#btn-pantalla').click(); else if (k !== 'Tab' && k !== 'Enter' && k !== ' ') return; if (k !== 'Tab' && k !== 'Enter' && k !== ' ') e.preventDefault(); return;
+    }
+    if (k === ' ' && e.target.closest && e.target.closest('button,summary,[role="button"],.fila[data-id]')) return;   // espacio activa el control enfocado; no cambia de capítulo
     if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); detenerRecorrido(); irCapa(estado.capa + 1); }
     else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); detenerRecorrido(); irCapa(estado.capa - 1); }
     else if (k >= '1' && k <= '9') { detenerRecorrido(); irCapa(+k - 1); }
     else if (k === '0' || k === 'Home') { limpiar(); ir(vistaEje()); }
     else if (k === 'Escape') limpiar();
-    else if (k === '+' || k === '=') zoom(0.7);
-    else if (k === '-') zoom(1.4);
+    else if (k === '+' || k === '=') acercarA(0.7);
+    else if (k === '-') acercarA(1.4);
     else if (k === 'f' || k === 'F') $('#btn-pantalla').click();
+    else if ((k === 'c' || k === 'C') && !e.ctrlKey && !e.metaKey) abrirCmp();
     else if (k === 't' || k === 'T') btnRec.click();
     else if (k === 'e' || k === 'E') { detenerRecorrido(); cambiarEje(ORDEN_EJES[(ORDEN_EJES.indexOf(estado.eje) + 1) % 4]); }
   });
 
+  // Reposo (?reposo=5, en minutos): sin uso, vuelve al inicio y arranca el recorrido. Apagado por defecto, para no interrumpir una exposición
+  var REPOSO = parseFloat(qs.get('reposo')) || 0;
+  if (REPOSO > 0) setInterval(function () { if (recorrido || performance.now() - ultimoToque < REPOSO * 60000) return; cerrarVisor(); verGestos(false); limpiar(); btnRec.click(); }, 5000);
+  if (TACTIL && !ESTATICO) setTimeout(function () { if (performance.now() - ultimoToque > 3000) avisar('Un dedo mueve el mapa; dos dedos lo acercan, giran o inclinan', '#575756'); }, 4200);
+
   // ---------------------------------------------------------------- Bucle
   var v3 = new THREE.Vector3(), t0 = performance.now(), tPrev = t0;
+  // Nitidez según el equipo: si el mapa se mueve a menos de unos 30 cuadros por segundo, baja mientras dura el movimiento y vuelve al detenerse
+  var NIT = Math.min(window.devicePixelRatio || 1, 1.25), nit = NIT, piso = NIT, par = false, ritmo = 20, camAnt = '', tMov = -1e9, tCua = 0;
+  function ajustarNitidez(ahora) {
+    if (ESTATICO) return;
+    var c = cam.x.toFixed(3) + cam.z.toFixed(3) + cam.dist.toFixed(2) + cam.az.toFixed(4) + cam.tilt.toFixed(4) + desp.toFixed(0), mueve = c !== camAnt; camAnt = c;
+    var dt = ahora - tCua; tCua = ahora; if (mueve) { if (ahora - tMov < 200 && dt < 250) ritmo += (dt - ritmo) * 0.12; tMov = ahora; }
+    if (mueve && ritmo > 30 && piso > 0.55 * NIT) { piso = Math.max(0.55 * NIT, piso * 0.8); ritmo = 24; }
+    var reposo = piso < NIT ? NIT * 0.85 : NIT, quiere = ahora - tMov < 260 ? piso : reposo; if (quiere !== nit) { nit = quiere; render.setPixelRatio(nit); }
+    if (nit !== reposo) necesita = true;   // un cuadro más, para volver a la nitidez completa
+  }
   function suave(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+  var camRot = '', vuelta = 0, SIN_MOV = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function cuadro(ahora) {
     requestAnimationFrame(cuadro);
     var anim = false;
     if (meta) {
-      var f = Math.min(1, (ahora - meta.t0) / meta.ms), e = suave(f);
+      if (!meta.t0) meta.t0 = ahora; var f = Math.min(1, (ahora - meta.t0) / meta.ms), e = suave(f);
       ['x', 'z', 'dist', 'tilt', 'az'].forEach(function (k) { cam[k] = meta.de[k] + (meta.a[k] - meta.de[k]) * e; });
       if (f >= 1) meta = null; anim = true;
     }
@@ -1510,56 +1977,91 @@
     var brilla = false;
     Object.keys(CINTAS).forEach(function (r) { var c = CINTAS[r]; if (!c.mesh.visible) return; c.mat.uniforms.ancho.value = cam.dist * (c.on ? 0.0042 : 0.0022) * (c.on ? 1 : (c.k || 1)); c.mat.uniforms.t.value = (ahora - t0) / 1000; if (c.on && !ESTATICO) brilla = true; });
     var dt = Math.min(0.1, (ahora - tPrev) / 1000); tPrev = ahora;
+    if (pasoInercia(dt)) anim = true;
+    if (seguirAltura(dt)) anim = true; if (fundirPaleta(dt)) anim = true; if (fundirLineas(dt)) anim = true;
     if (pintarVista(ahora)) brilla = true;
+    if (VISTA && VISTA.visor) return;   // con el modelo ampliado, el mapa de atrás no se dibuja
+    var gir = Math.abs(Math.sin(cam.az / 2)) > 0.02; if (gir === btnNorte.hidden) btnNorte.hidden = !gir; if (gir) btnNorte.firstChild.style.transform = 'rotate(' + (cam.az * 180 / Math.PI).toFixed(1) + 'deg)';
     if (!(necesita || anim || brilla || VEH.length && !ESTATICO || MK.some(function (a) { return a.mod && a.mod.k !== a.mod.meta; }))) return;
+    if (!necesita && !anim && piso < NIT && (par = !par)) return;   // en equipos lentos, con el mapa quieto, los vehículos se dibujan un cuadro sí y otro no
     necesita = false;
     if (actualizarMaquetas(dt)) anim = true; actualizarVehiculos((ahora - t0) / 1000);
-    ajustarCamara(); render.render(escena, camara);
+    var lejosT = cam.dist > 190; TERRENO[0].visible = !lejosT; TERRENO[1].visible = lejosT;
+    ajustarNitidez(ahora); ajustarCamara(); render.render(escena, camara);
     // anclas
     var w = lienzo.clientWidth, h = lienzo.clientHeight, cerca = cam.dist < 150;
-    capaDom.classList.toggle('lejos', cam.dist > 300);   // vista nacional: rótulos sin cifras
-    PUESTOS.length = 0;
+    var lj = cam.dist > 300; if (capaDom.classList.contains('lejos') !== lj) capaDom.classList.toggle('lejos', lj);   // vista nacional: rótulos sin cifras
+    // tamaño de los nombres según la escala del mapa en pantalla: cinco pasos (e0 = todo el país, e4 = de cerca)
+    var ea = h / cam.dist / REM * 18, paso = ea < 1.4 ? 0 : ea < 2.2 ? 1 : ea < 3.6 ? 2 : ea < 6 ? 3 : 4; if (!capaDom.classList.contains('e' + paso)) { for (var ep = 0; ep < 5; ep++) capaDom.classList.toggle('e' + ep, ep === paso); }
+    agrupar(w, h);
+    var c = [cam.x, cam.z, cam.dist, cam.az, cam.tilt, desp, miraY].join(), quieto = c === camRot, mide = quieto || ESTATICO || !(vuelta = (vuelta + 1) % 6); camRot = c;   // los botones transparentes se recolocan al detenerse
     for (var q = 0; q < anclas.length; q++) {
       var a = anclas[q], el = a.el;
-      var mostrar = a.pr ? a.vis : (a.base !== undefined ? (a.base || (a.capital && cerca && !estado.sel)) : true);
-      if (!mostrar) { if (!el.classList.contains('oculto')) el.classList.add('oculto'); continue; }
-      v3.copy(a.p); if (a.mod && a.mod.grupo.visible) { v3.x += a.mod.dx; v3.y += a.mod.alto * a.mod.grupo.scale.y + 0.05; }
-      if (a.pr) el.classList.toggle('sobre', !!(a.mod && a.mod.grupo.visible));
+      a.ve = a.pr ? a.vis && !a.dentro : (a.base !== undefined ? !!(a.base || (a.capital && cerca && !estado.sel)) : true);
+      if (!a.ve && !a.al) { ver(el, false); continue; }
+      v3.copy(a.p); if (a.pr) { sitio(a, v3); var so = !!(a.mod && a.mod.grupo.visible); if (el.classList.contains('sobre') !== so) el.classList.toggle('sobre', so); }
       v3.project(camara);
-      if (v3.z > 1 || v3.x < -1.1 || v3.x > 1.1 || v3.y < -1.1 || v3.y > 1.1) { el.classList.add('oculto'); continue; }
-      el.classList.remove('oculto');
-      var sx = (v3.x + 1) / 2 * w, sy = (1 - v3.y) / 2 * h;
-      if (a.pr && !(a.mod && a.mod.grupo.visible)) { var lug = despejar(sx + (a.desfase || 0), sy); sx = lug[0]; sy = lug[1]; }
-      if (a.centrar) el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-50%)';
-      else if (a.pr) el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
-      else el.style.transform = 'translate(' + (sx - 6).toFixed(1) + 'px,' + (sy - 9).toFixed(1) + 'px)';
+      if (v3.z > 1 || v3.x < -1.1 || v3.x > 1.1 || v3.y < -1.1 || v3.y > 1.1) { a.ve = false; a.al = 0; ver(el, false); continue; }
+      ver(el, a.ve); a.sx = (v3.x + 1) / 2 * w; a.sy = (1 - v3.y) / 2 * h;
+      if (mide && a.ve) el.style.transform = a.centrar ? 'translate(' + a.sx.toFixed(1) + 'px,' + a.sy.toFixed(1) + 'px) translate(-50%,-50%)' : 'translate(' + (a.sx - (a.pr ? 0 : 6)).toFixed(1) + 'px,' + (a.sy - (a.pr ? 0 : 9)).toFixed(1) + 'px)';
     }
+    if (ROT.pintar(anclas, dt, quieto, ESTATICO || SIN_MOV) || !quieto) necesita = true;
   }
-  // marcadores de puntos vecinos (p. ej. los hospitales de Lima): si se tapan, el siguiente toma el primer sitio libre alrededor
-  var PUESTOS = [], REM = parseFloat(getComputedStyle(document.documentElement).fontSize), VUELTAS = [[0, 0]];
-  [1.15, 2.2].forEach(function (r) { for (var g = 0; g < 8; g++) VUELTAS.push([Math.cos(g * Math.PI / 4) * r * 2 * REM, -Math.sin(g * Math.PI / 4) * r * 2 * REM]); });
-  function despejar(x, y) {
-    for (var i = 0, tope = cam.dist > 300 ? 9 : VUELTAS.length; i < tope; i++) {   // de lejos, solo la primera vuelta: el ícono no debe salir de su departamento
-      var nx = x + VUELTAS[i][0], ny = y + VUELTAS[i][1];
-      if (!PUESTOS.some(function (p) { var dx = p[0] - nx, dy = p[1] - ny; return dx * dx + dy * dy < 3.2 * REM * REM; })) { PUESTOS.push([nx, ny]); return [nx, ny]; }
-    }
-    PUESTOS.push([x, y]); return [x, y];
+  // Marcadores: cada uno se queda en su ubicación real. Si varios se tapan, se agrupan en uno con el número de proyectos;
+  // al tocarlo, el mapa se acerca hasta que se separan.
+  var REM = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  function sitio(a, v) { v.x += a.dx || 0; v.z += a.dz || 0; if (a.mod && a.mod.grupo.visible) v.y += a.mod.alto * a.mod.grupo.scale.y + 0.05; return v; }
+  function agrupar(w, h) {
+    var guia = [], tope = (cam.dist > 300 ? 1.25 : 1.7) * REM, l = MK.filter(function (a) { a.dentro = false; a.nuevos = []; return a.vis; });
+    function peso(a) { return estado.sel === a.pr.id ? 3 : a.mod && a.mod.grupo.visible ? 2 : a.el.classList.contains('conectado') ? 1 : 0; }
+    l.map(function (a, i) { return { a: a, i: i, p: peso(a) }; }).sort(function (x, y) { return !!x.a.tapado - !!y.a.tapado || y.p - x.p || x.i - y.i; }).forEach(function (o) {
+      var a = o.a; sitio(a, v3.copy(a.p)).project(camara); var x = (v3.x + 1) / 2 * w, y = (1 - v3.y) / 2 * h, md = tope, g = null;
+      if (a.tapado && o.p < 3) g = a.tapado; else if (o.p < 2) guia.forEach(function (q) { var d = Math.hypot(q.x - x, q.y - y); if (d < md) { md = d; g = q.a; } });
+      if (g) { a.dentro = true; g.nuevos.push(a); } else guia.push({ a: a, x: x, y: y });
+    });
+    MK.forEach(function (a) {
+      var n = a.nuevos.length, antes = a.junto ? a.junto.length : 0; a.junto = a.nuevos; if (n === antes) return;
+      if (n) a.el.dataset.n = n + 1; else delete a.el.dataset.n;
+      a.el.setAttribute('aria-label', n ? (n + 1) + ' proyectos en esta zona: ' + textoGrupo(a) : a.pr.nombre);
+    });
   }
-  // marcadores que comparten punto: se separan en horizontal
-  (function () {
-    var porPunto = {};
-    MK.forEach(function (a) { (porPunto[a.pid] = porPunto[a.pid] || []).push(a); });
-    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    Object.keys(porPunto).forEach(function (k) { var l = porPunto[k]; if (l.length < 2) return; l.forEach(function (a, i) { a.desfase = (i - (l.length - 1) / 2) * 2.4 * rem; }); });
-  })();
+  function textoGrupo(a) { var l = [a].concat(a.junto).map(function (b) { return b.pr.nombre; }).filter(function (x, i, t) { return t.indexOf(x) === i; }); return l.slice(0, 5).join(' · ') + (l.length > 5 ? ' y ' + (l.length - 5) + ' más' : '') + '. Toque para elegir uno.'; }
+  function mismoPunto(a) { return a.junto.every(function (b) { return b.pid === a.pid; }); }
+  // Varios proyectos juntos: se muestra la lista para elegir uno, sin tener que acertar al ícono. «Acercar» los separa en el mapa
+  var cajaGrupo = $('#grupo');
+  function cerrarGrupo() { cajaGrupo.hidden = true; }
+  function abrirGrupo(a) {
+    var l = [a].concat(a.junto), ya = {}; tip(null); detenerRecorrido();
+    var ps = l.map(function (b) { return b.pr; }).filter(function (p) { return ya[p.id] ? false : (ya[p.id] = 1); }), un = mismoPunto(a), r = a.el.getBoundingClientRect();
+    cajaGrupo.innerHTML = '<div class="grupo-cab"><strong>' + ps.length + ' proyectos en esta zona</strong><button class="icono" data-cierra aria-label="Cerrar la lista">' + ico('cerrar') + '</button></div><ul class="lista">' + ps.map(itemProyecto).join('') + '</ul>' + (un && cam.dist <= 40 || cam.dist <= 14 ? '' : '<button class="btn lleno" data-acerca>Acercar para separarlos</button>');
+    cajaGrupo.hidden = false; var w = cajaGrupo.offsetWidth, h = cajaGrupo.offsetHeight, x = r.right + 14; if (x + w > innerWidth - 10) x = r.left - w - 14;
+    cajaGrupo.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px'; cajaGrupo.style.top = Math.max(10, Math.min(innerHeight - h - 10, r.top - 20)) + 'px';
+    cajaGrupo.onclick = function (e) {
+      var t = e.target.closest('[data-pr]'); if (t) { cerrarGrupo(); seleccionar(t.dataset.pr); return; } if (e.target.closest('[data-cierra]')) { cerrarGrupo(); return; }
+      if (e.target.closest('[data-acerca]')) { cerrarGrupo(); var x = 0, z = 0; l.forEach(function (b) { x += b.p.x; z += b.p.z; }); ir({ x: x / l.length, z: z / l.length, dist: Math.max(8, Math.min(un ? 40 : 170, cam.dist * 0.42)) }, 900); }
+    };
+  }
+  window.addEventListener('pointerdown', function (e) { if (!cajaGrupo.hidden && !e.target.closest('#grupo')) cerrarGrupo(); }, true);
+  lienzo.addEventListener('wheel', cerrarGrupo, { passive: true });
 
   // ---------------------------------------------------------------- Inicio
   tamano(); pintarPanel(); colorear(); visibilidad(); actualizarDeps();
   ir(qs.get('capa') || qs.get('cap') || qs.get('eje') ? vistaCap(CAPAS[estado.capa]) : vistaGeneral(), 0);
   requestAnimationFrame(cuadro);
+  function alistarRutas() {   // tras abrir, en los ratos libres, se preparan las rutas de todos los capítulos: el primer cambio ya no espera
+    var l = anclas.map(function (a) { return function () { ROT.preparar(a); }; }).concat(Object.keys(D.rutas).map(function (r) { return function () { cinta(r); }; }));
+    MAPA.ejes.forEach(function (e) { RUTAS_EJE[e.id].forEach(function (r) { l.push(function () { cintaEje(r); }); }); });
+    Object.keys(PARES_E2).forEach(function (p) { l.push(function () { cintaE2(p); }); }); Object.keys(CRL).forEach(function (k) { l.push(function () { cintaCrl(k); }); });
+    var libre = window.requestIdleCallback || function (f) { setTimeout(f, 30); };
+    (function sigue() { if (meta || punteros.size) { setTimeout(sigue, 300); return; } var f = l.shift(); if (!f) return; f(); libre(sigue, { timeout: 1500 }); })();
+  }
   setTimeout(function () {
-    $('#cargando').classList.add('fuera');
-    if (qs.get('proyecto')) { seleccionar(qs.get('proyecto')); if (qs.get('vista')) setTimeout(function () { ir(GENERAL, 0); }, 80); }   // ?vista manda sobre el encuadre (revisión)
+    if (!ESTATICO) grafo(); if (window.cargado) cargado(100, 'Listo');
+    setTimeout(function () { $('#cargando').classList.add('fuera'); setTimeout(function () { $('#cargando').hidden = true; }, 700); }, ESTATICO ? 0 : 260);
+    TALLER.abrir(); if (!ESTATICO) setTimeout(alistarRutas, 900);
+    if (qs.get('cap') === 'pseco' && !qs.get('proyecto')) seleccionar('p_pseco');
+    else if (qs.get('proyecto')) { seleccionar(qs.get('proyecto')); if (qs.get('vista')) setTimeout(function () { ir(GENERAL, 0); }, 80); }   // ?vista manda sobre el encuadre (revisión)
+    else if (qs.get('comparar')) { var cq = qs.get('comparar').split(','), ce = cq.every(function (x) { return EJES[x]; }); comparar(ce ? 'eje' : 'dep', cq); encuadrarCmp(); }   // ?comparar=Piura,Lima o ?comparar=norte,sur
     else if (qs.get('dep')) abrirDep(qs.get('dep'));
     else if (qs.get('ficha-eje')) abrirEje(qs.get('ficha-eje'));
     else if (qs.get('cadena')) abrirCadena(qs.get('cadena'));
@@ -1583,5 +2085,5 @@
     pre.textContent = 'nodos ' + grafo().n + ' · ' + Math.round(performance.now() - t1) + ' ms\n' + info.join('\n') + '\nAVISOS: ' + (window.__avisos || []).join(' | ') + '\nTRENES: ' + TRAMO_TREN.map(function (par) { var tr = trazoTren(par), km = 0; if (tr) for (var q = 1; q < tr.length; q++) km += Math.hypot((tr[q][0] - tr[q - 1][0]) * 108, (tr[q][1] - tr[q - 1][1]) * 110.6); return par.join('-') + ' ' + (tr ? Math.round(km) + ' km' : 'SIN CAMINO'); }).join(' | ');
     document.body.appendChild(pre);
   }
-  window.__mapa = { estado: estado, cambiarEje: cambiarEje, abrirEje: abrirEje, COD: COD, seleccionar: seleccionar, abrirDep: abrirDep, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
+  window.__mapa = { pedir: pedir, render: render, estado: estado, MK: MK, enMar: function (x, z) { var k = celda(LON(x), LAT(z)); return k >= 0 && MASK[k] === 0; }, limites: limites, cambiarEje: cambiarEje, abrirEje: abrirEje, COD: COD, seleccionar: seleccionar, abrirDep: abrirDep, comparar: comparar, irCapa: irCapa, trazar: trazar, cam: cam, abrirCadena: abrirCadena, abrirCorredor: abrirCorredor, abrirRutaE2: abrirRutaE2, abrirAcopio: abrirAcopio, trazarE2: trazarE2 };
 })();

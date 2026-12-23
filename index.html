@@ -6,9 +6,15 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Mapa de inversión del Perú · PROINVERSIÓN</title>
 <link rel="stylesheet" href="css/app.css">
+<link rel="preload" as="script" href="js/three.min.js">
+<link rel="preload" as="script" href="js/relieve.js">
+<link rel="preload" as="script" href="js/geo.js">
+<link rel="preload" as="script" href="js/app.js">
+<link rel="preload" as="font" type="font/ttf" href="assets/fuentes/UniviaPro-Bold.ttf" crossorigin>
 </head>
 <body>
 <canvas id="escena" aria-label="Mapa 3D de inversión del Perú"></canvas>
+<canvas id="rotulos" aria-hidden="true"></canvas>
 <div id="anclas" aria-hidden="false"></div>
 
 <header id="barra">
@@ -20,6 +26,7 @@
   <div id="ejes" role="radiogroup" aria-label="Eje logístico que muestra el mapa"></div>
   <div class="acciones">
     <button id="btn-capas" class="btn texto" aria-expanded="false" aria-controls="capas-pop" title="Encender o apagar capas"></button>
+    <button id="btn-comparar" class="btn texto" aria-pressed="false" title="Comparar departamentos o ejes (C)" aria-label="Comparar"></button>
     <button id="btn-recorrido" class="icono" title="Recorrido automático (T)" aria-label="Recorrido automático"></button>
     <button id="btn-pantalla" class="icono" title="Pantalla completa (F)" aria-label="Pantalla completa"></button>
   </div>
@@ -33,7 +40,7 @@
     <div class="hoja-tit"><strong>Capítulos</strong><span id="paso"></span></div>
     <button class="icono btn-min" data-min="panel" title="Minimizar" aria-label="Minimizar el panel de capítulos" aria-expanded="true"></button>
   </div>
-  <div id="avance" aria-hidden="true"></div>
+  <div id="avance" role="group" aria-label="Ir a un capítulo"></div>
   <div class="hoja-cuerpo"><ol id="capas"></ol></div>
   <div class="hoja-pie">
     <button id="btn-ant" class="btn texto"></button>
@@ -52,31 +59,77 @@
 </aside>
 
 <div id="mandos">
+  <button class="icono" id="btn-gestos" title="Cómo se maneja el mapa" aria-label="Cómo se maneja el mapa" aria-expanded="false" aria-controls="gestos"></button>
+  <button class="icono" data-nav="norte" title="Volver el norte hacia arriba" aria-label="Volver el norte hacia arriba" hidden></button>
   <button class="icono" data-nav="in" title="Acercar (+)" aria-label="Acercar"></button>
   <button class="icono" data-nav="out" title="Alejar (−)" aria-label="Alejar"></button>
   <button class="icono" data-nav="home" title="Vista general (0)" aria-label="Vista general"></button>
 </div>
 
+<div id="grupo" hidden role="dialog" aria-label="Proyectos en esta zona"></div>
+
+<div id="gestos" hidden role="dialog" aria-label="Cómo se maneja el mapa">
+  <strong>Cómo se maneja el mapa</strong>
+  <dl>
+    <dt>Un dedo</dt><dd>mueve el mapa</dd>
+    <dt>Dos dedos</dt><dd>acercan, alejan y giran</dd>
+    <dt>Dos dedos hacia arriba o abajo</dt><dd>inclinan la vista</dd>
+    <dt>Doble toque</dt><dd>acerca; un toque con dos dedos aleja</dd>
+    <dt>Tocar un ícono</dt><dd>abre su ficha</dd>
+    <dt>Mantener un ícono</dt><dd>muestra el nombre</dd>
+    <dt>Deslizar el panel</dt><dd>cambia de capítulo</dd>
+  </dl>
+</div>
+
+<div id="visor" hidden role="dialog" aria-modal="true" aria-labelledby="visor-tit">
+  <div id="visor-lienzo"></div>
+  <div class="visor-cab"><div><h2 id="visor-tit"></h2><div class="estado" id="visor-est"></div></div><button class="icono" id="visor-x" title="Cerrar (Esc)" aria-label="Cerrar el modelo en grande"></button></div>
+  <div class="visor-pie"><div class="visor-dat"><b id="visor-monto"></b><p id="visor-txt"></p><small>Maqueta ilustrativa: no representa el diseño del proyecto. Arrastre para girar; con dos dedos se acerca.</small></div>
+    <div class="visor-nav"><button class="btn texto" id="visor-ant">Anterior</button><span id="visor-paso"></span><button class="btn lleno" id="visor-sig">Siguiente</button></div></div>
+</div>
+
 <div id="atribucion">Mapa: © OpenStreetMap · geoBoundaries · SRTM · Infraplan (E1–E3). Ubicaciones referenciales.</div>
 <div id="tip" hidden></div>
 <div id="aviso" role="status" aria-live="polite"></div>
-<div id="cargando"><div class="carga"><span id="carga-txt">Preparando el mapa…</span><div class="carga-b" role="progressbar" aria-label="Carga del mapa" aria-valuemin="0" aria-valuemax="100"><i id="carga-i"></i></div></div></div>
+<div id="cargando" style="--p:4%">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <g id="corte">
+      <rect x="0" y="78" width="70" height="26" fill="#7DB6D3"/><path d="M4 85q5-4 10 0t10 0 10 0 10 0 10 0 10 0" fill="none" stroke="#fff" stroke-width="1.5" opacity=".7"/>
+      <path d="M10 76h36l-5 9H15z" fill="#C3261F"/><path d="M14 68h8v8h-8zM23 68h8v8h-8zM23 60h8v7h-8zM32 68h8v8h-8z" fill="#E9A400"/>
+      <path d="M58 78V46h4v32M60 47h-24M62 47h10M40 47v9" fill="none" stroke="#00AC69" stroke-width="3"/>
+      <path d="M66 104V78l24-4 40 2v28z" fill="#EAD9B4"/><path d="M92 74V58h10v16M104 75V50h11v25M117 75V62h9v13" fill="#9FA1A2"/>
+      <path d="M126 78l22-30 12 14 24-42 20 32 12-14 34 40z" fill="#A08F78"/><path d="M184 20l-11 19 7-3 5 6 5-5 6 2z" fill="#fff"/><path d="M148 48l-7 10 6-2 6 4 2-4z" fill="#fff"/>
+      <path d="M124 76h132v28H124z" fill="#C2B08F"/>
+      <path d="M250 104V76q30-8 110 0v28z" fill="#7FB55B"/><g fill="#3F8B45"><circle cx="268" cy="66" r="9"/><circle cx="284" cy="60" r="12"/><circle cx="302" cy="66" r="9"/><circle cx="318" cy="59" r="13"/><circle cx="338" cy="66" r="10"/><circle cx="352" cy="61" r="9"/></g>
+      <path d="M66 92H360" stroke="#575756" stroke-width="9"/><path d="M70 92H360" stroke="#fff" stroke-width="1.2" stroke-dasharray="8 7"/>
+    </g></defs></svg>
+  <div class="carga">
+    <img src="assets/logos/logo-proinversion.svg" alt="PROINVERSIÓN">
+    <div class="viaje" aria-hidden="true">
+      <svg class="gris" viewBox="0 0 360 104"><use href="#corte"/></svg>
+      <div class="tinte"><div><svg viewBox="0 0 360 104"><use href="#corte"/></svg></div></div>
+      <div class="rumbo"><svg viewBox="0 0 46 24"><rect x="1" y="3" width="28" height="14" rx="1.5" fill="#C3261F"/><path d="M31 7h7l6 6v4H31z" fill="#3d3d3c"/><path d="M34 9h4l3 4h-7z" fill="#CFE2EC"/><g class="rueda"><circle cx="9" cy="19" r="4" fill="#1d1d1c"/><circle cx="22" cy="19" r="4" fill="#1d1d1c"/><circle cx="38" cy="19" r="4" fill="#1d1d1c"/></g></svg></div>
+    </div>
+    <div class="carga-b" role="progressbar" aria-label="Carga del mapa" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <p><span id="carga-txt" aria-live="polite">Preparando el mapa…</span><b id="carga-num">0 %</b></p>
+  </div>
+</div>
 
 <script>
-// Avance real de la carga: suma el peso (KB) de cada archivo que ya llegó
-var KB_OK = 0;
-function cargado(kb, sigue) { KB_OK += kb; var p = Math.min(100, Math.round(KB_OK / 77)), i = document.getElementById('carga-i'); if (i) { i.style.width = p + '%'; i.parentNode.setAttribute('aria-valuenow', p); document.getElementById('carga-txt').textContent = sigue; } }
-window.addEventListener('error', function (e) {
-  var c = document.getElementById('cargando');
-  if (c) { c.classList.remove('fuera'); c.textContent = 'No se pudo cargar el mapa: ' + e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'; }
-});
+// Pantalla de espera: el camión avanza según lo que ya llegó. Los archivos se piden después del primer dibujo, para que nunca se vea la página en blanco
+var CARGA = document.getElementById('cargando'), KB_OK = 0;
+function cargado(p, txt) { CARGA.style.setProperty('--p', p + '%'); CARGA.querySelector('[role=progressbar]').setAttribute('aria-valuenow', p); document.getElementById('carga-num').textContent = p + ' %'; if (txt) document.getElementById('carga-txt').textContent = txt; }
+function falla(m) { CARGA.classList.remove('fuera'); CARGA.hidden = false; CARGA.textContent = 'No se pudo cargar el mapa: ' + m; }
+window.addEventListener('error', function (e) { if (e.message) falla(e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'); });
+(function () {
+  var L = [['three.min', 668, 'Levantando los Andes…'], ['relieve', 3668, 'Trazando carreteras y ríos…'], ['entorno', 104, 0], ['geo', 2784, 'Ubicando los proyectos…'], ['datos', 146, 0], ['base', 250, 0], ['maquetas', 66, 0], ['modelos-proyecto', 84, 'Armando el mapa…'], ['rotulos', 0, 0], ['app', 0, 0]], total = L.reduce(function (n, x) { return n + x[1]; }, 0);
+  var ya = false;
+  function pedir() {
+    if (ya) return; ya = true; L.forEach(function (x) { var s = document.createElement('script'); s.src = 'js/' + x[0] + '.js'; s.async = false; s.onerror = function () { falla('falta el archivo js/' + x[0] + '.js. Revise la conexión y vuelva a abrir la página.'); };
+      s.onload = function () { KB_OK += x[1]; if (x[1]) cargado(Math.round(5 + 85 * KB_OK / total), x[2]); }; document.body.appendChild(s); });
+  }
+  if (/[?&]estatico/.test(location.search)) pedir(); else { requestAnimationFrame(function () { setTimeout(pedir, 0); }); setTimeout(pedir, 150); }   // lo segundo, por si la pestaña está de fondo
+})();
 </script>
-<script src="js/three.min.js" onload="cargado(668,'Cargando el relieve…')"></script>
-<script src="js/relieve.js" onload="cargado(3756,'Cargando carreteras y ríos…')"></script>
-<script src="js/geo.js" onload="cargado(2850,'Cargando proyectos y cifras…')"></script>
-<script src="js/datos.js"></script>
-<script src="js/base.js" onload="cargado(420,'Armando el mapa…')"></script>
-<script src="js/maquetas.js"></script>
-<script src="js/app.js"></script>
 </body>
 </html>

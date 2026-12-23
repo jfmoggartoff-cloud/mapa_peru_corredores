@@ -11,6 +11,6 @@ Los 25 departamentos tienen su cartera de proyectos 2026-2030. El detalle econó
 
 Sitio estático (HTML, CSS y JS; Three.js r159 incluido). Funciona sin internet. Cada cifra indica su fuente; las que faltan confirmar van marcadas «CONFIRMAR». Las ubicaciones son referenciales.
 
-Parámetros: `?cap=terreno|ejes|infra|servicios|corredores|cadenas|pseco|sectores|oportunidades|fuentes`, `?eje=norte|centro|sur`, `?ficha-eje=norte`, `?proyecto=p_pseco`, `?dep=Puno`, `?cadena=C03`, `?corredor=CRL30`, `?ruta=Ilo_Juliaca`, `?fuentes`, `?estatico` (sin animaciones).
+Parámetros: `?cap=terreno|ejes|infra|servicios|corredores|cadenas|sectores|oportunidades|fuentes`, `?eje=norte|centro|sur`, `?ficha-eje=norte`, `?proyecto=p_pseco`, `?dep=Puno`, `?cadena=C03`, `?corredor=CRL30`, `?ruta=Ilo_Juliaca`, `?fuentes`, `?estatico` (sin animaciones).
 
 No se indexa en buscadores (`noindex` y `robots.txt`).
